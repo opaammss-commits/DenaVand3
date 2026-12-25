@@ -77,6 +77,8 @@ jq -e '.success == true and .data.products == 1 and .data.categories == 1 and .d
 test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM products WHERE public_id="ci-product"')" = "1"
 test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM discount_coupons WHERE code="CI10"')" = "1"
 
+PUBLIC_DISCOUNTS=$(curl -fsS http://127.0.0.1:8080/api/discounts)
+printf '%s' "$PUBLIC_DISCOUNTS" | jq -e '.data.campaigns | any(.[]; .id == "ci-campaign" and (.coupons | any(.[]; .code == "CI10")))' >/dev/null
 echo "Catalog sync smoke test passed: admin authorization, product/category upsert, campaign and coupon persistence verified."
 INVENTORY_STATUS=$(curl -sS -o /tmp/inventory.json -w '%{http_code}' -X PATCH -b /tmp/denavand-cookies -H "Content-Type: application/json" -H "X-CSRF-Token: $ADMIN_CSRF" -d '{"stock":5,"available":true}' http://127.0.0.1:8080/api/admin/products/ci-product/inventory)
 test "$INVENTORY_STATUS" = "200"
