@@ -434,6 +434,106 @@ try {
         $insert->execute([':id' => $publicId, ':name' => $name, ':contact' => $contact, ':subject' => $subject, ':message' => $message, ':ip' => $ipHash]);
         api_ok(['id' => $publicId, 'message' => 'پیام شما با موفقیت ثبت شد.'], 201);
     }
+
+    // Admin read APIs — every request is role-checked server-side.
+    if ($path === '/admin/orders' && $method === 'GET') {
+        require_auth('admin');
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $limit = min(100, max(1, (int)($_GET['limit'] ?? 25)));
+        $offset = ($page - 1) * $limit;
+        $status = trim((string)($_GET['status'] ?? ''));
+        $where = [];
+        $params = [];
+        if ($status !== '') {
+            $where[] = 'o.status = :status';
+            $params[':status'] = $status;
+        }
+        $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        $count = db()->prepare('SELECT COUNT(*) FROM orders o' . $whereSql);
+        $count->execute($params);
+        $totalRows = (int)$count->fetchColumn();
+        $stmt = db()->prepare(
+            'SELECT o.id, o.public_id AS orderId, o.customer_name AS customer, o.customer_email AS email,
+                    o.customer_phone AS phone, o.province, o.city, o.address, o.postal_code AS postalCode,
+                    o.customer_note AS note, o.order_date_label AS date, o.items_count AS itemsCount,
+                    o.subtotal_toman AS subtotal, o.discount_toman AS discountAmount,
+                    o.shipping_toman AS shippingCost, o.total_toman AS total,
+                    o.applied_discounts_json, o.shipping_method AS shippingMethod,
+                    o.payment_method AS paymentMethod, o.status, o.status_label AS statusLabel,
+                    o.payment_status AS paymentStatus, o.created_at AS createdAt
+             FROM orders o' . $whereSql . ' ORDER BY o.created_at DESC LIMIT :limit OFFSET :offset'
+        );
+        foreach ($params as $key => $value) $stmt->bindValue($key, $value, PDO::PARAM_STR);
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $orders = $stmt->fetchAll();
+        $itemsStmt = db()->prepare(
+            'SELECT product_public_id AS id, title_snapshot AS title, quantity AS qty,
+                    unit_price_toman AS price, line_discount_toman AS discount,
+                    color_snapshot AS color, size_snapshot AS size, custom_text_snapshot AS customText
+             FROM order_items WHERE order_id = :order ORDER BY id ASC'
+        );
+        foreach ($orders as &$order) {
+            $internalId = (int)$order['id'];
+            unset($order['id']);
+            foreach (['itemsCount','subtotal','discountAmount','shippingCost','total'] as $field) {
+                $order[$field] = (int)$order[$field];
+            }
+            $order['appliedDiscounts'] = $order['applied_discounts_json']
+                ? json_decode((string)$order['applied_discounts_json'], true) : [];
+            unset($order['applied_discounts_json']);
+            $itemsStmt->execute([':order' => $internalId]);
+            $order['items'] = $itemsStmt->fetchAll();
+            foreach ($order['items'] as &$item) {
+                foreach (['qty','price','discount'] as $field) $item[$field] = (int)$item[$field];
+            }
+            unset($item);
+            $order['statusKey'] = in_array($order['status'], ['completed','delivered'], true)
+                ? 'success' : (in_array($order['status'], ['cancelled','refunded'], true) ? 'danger' : 'warning');
+            $order['status'] = $order['statusLabel'] ?: $order['status'];
+            unset($order['statusLabel']);
+        }
+        unset($order);
+        api_ok($orders, 200, ['page' => $page, 'limit' => $limit, 'total' => $totalRows, 'pages' => (int)ceil($totalRows / $limit)]);
+    }
+
+    if ($path === '/admin/customers' && $method === 'GET') {
+        require_auth('admin');
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $limit = min(100, max(1, (int)($_GET['limit'] ?? 25)));
+        $offset = ($page - 1) * $limit;
+        $query = trim((string)($_GET['q'] ?? ''));
+        $where = " WHERE u.role = 'customer'";
+        $params = [];
+        if ($query !== '') {
+            $where .= ' AND (u.full_name LIKE :q OR u.email LIKE :q OR u.phone LIKE :q)';
+            $params[':q'] = '%' . mb_substr($query, 0, 100) . '%';
+        }
+        $count = db()->prepare('SELECT COUNT(*) FROM users u' . $where);
+        $count->execute($params);
+        $totalRows = (int)$count->fetchColumn();
+        $stmt = db()->prepare(
+            'SELECT u.public_id AS id, u.full_name AS name, u.email, u.phone, u.is_active AS isActive,
+                    u.created_at AS createdAt, COUNT(DISTINCT o.id) AS ordersCount,
+                    COALESCE(SUM(CASE WHEN o.payment_status = "paid" THEN o.total_toman ELSE 0 END),0) AS paidTotal
+             FROM users u LEFT JOIN orders o ON o.user_id = u.id' . $where . '
+             GROUP BY u.id ORDER BY u.created_at DESC LIMIT :limit OFFSET :offset'
+        );
+        foreach ($params as $key => $value) $stmt->bindValue($key, $value, PDO::PARAM_STR);
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        $customers = $stmt->fetchAll();
+        foreach ($customers as &$customer) {
+            $customer['isActive'] = (bool)$customer['isActive'];
+            $customer['ordersCount'] = (int)$customer['ordersCount'];
+            $customer['paidTotal'] = (int)$customer['paidTotal'];
+        }
+        unset($customer);
+        api_ok($customers, 200, ['page' => $page, 'limit' => $limit, 'total' => $totalRows, 'pages' => (int)ceil($totalRows / $limit)]);
+    }
+
     if ($path === '/' && $method === 'GET') api_ok(['service' => 'DENAVAND API', 'version' => '1.0']);
     api_error(404, 'ROUTE_NOT_FOUND', 'مسیر درخواست‌شده وجود ندارد.');
 } catch (Throwable $e) {
