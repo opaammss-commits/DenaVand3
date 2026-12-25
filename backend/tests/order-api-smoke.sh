@@ -59,6 +59,17 @@ mysql --host=127.0.0.1 --user=root denavand_test -e "INSERT INTO users (public_i
 
 curl -fsS -b /tmp/denavand-cookies -c /tmp/denavand-cookies -H "Content-Type: application/json" -d '{"identifier":"ci-admin","password":"CI-Test-Admin-Password-Only"}' http://127.0.0.1:8080/api/auth/login >/tmp/admin-login.json
 ADMIN_CSRF=$(jq -r '.data.csrfToken' /tmp/admin-login.json)
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5kAAAAASUVORK5CYII=' | base64 -d >/tmp/denavand-pixel.png
+MEDIA_STATUS=$(curl -sS -o /tmp/media-upload.json -w '%{http_code}' -b /tmp/denavand-cookies -H "X-CSRF-Token: $ADMIN_CSRF" -F "file=@/tmp/denavand-pixel.png;type=image/png" -F "altText=CI media upload" http://127.0.0.1:8080/api/admin/media/upload)
+test "$MEDIA_STATUS" = "201"
+MEDIA_ID=$(jq -r '.data.id' /tmp/media-upload.json)
+MEDIA_PATH=$(jq -r '.data.path' /tmp/media-upload.json)
+test -f ".${MEDIA_PATH}"
+DELETE_MEDIA_STATUS=$(curl -sS -o /tmp/media-delete.json -w '%{http_code}' -X DELETE -b /tmp/denavand-cookies -H "X-CSRF-Token: $ADMIN_CSRF" "http://127.0.0.1:8080/api/admin/media/${MEDIA_ID}")
+test "$DELETE_MEDIA_STATUS" = "200"
+test ! -f ".${MEDIA_PATH}"
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM media_files')" = "0"
+
 SYNC_PAYLOAD='{"categories":[{"id":"ci-category","slug":"ci-category","name":"CI Category","order":1,"active":true}],"products":[{"id":"ci-product","code":"CI-001","slug":"ci-product","title":"CI Product","category":"ci-category","price":150000,"stock":4,"available":true,"featured":false,"isNew":false,"bestSeller":false,"customizable":false,"readyToShip":true,"shippingDays":0,"colors":[],"sizes":[],"sizePrices":{},"collections":[],"gallery":[],"status":"published"}],"journal":[{"id":"ci-article","slug":"ci-article","title":"CI Article","content":[],"order":1}],"campaigns":[{"id":"ci-campaign","title":"CI Campaign","application":"coupon","type":"percent","value":10,"scope":"store","active":true,"stackable":false,"priority":10,"minOrderAmount":0,"minQuantity":1,"maxTotalUsage":10,"maxUsagePerCustomer":1,"coupons":[{"code":"CI10","active":true,"maxUsage":10,"usedCount":0}]}],"siteSettings":{"shippingCost":145000,"freeShippingThreshold":3500000},"discountSettings":{"allowStacking":false,"maxStackedDiscounts":2,"stackMode":"sequential","preventAlreadyDiscounted":true},"homepageConfig":{},"themeConfig":{},"seoSettings":{},"seoPages":{},"seoRedirects":[],"trustModal":{},"customizeButton":{}}'
 SYNC_STATUS=$(curl -sS -o /tmp/catalog-sync.json -w '%{http_code}' -b /tmp/denavand-cookies -H "Content-Type: application/json" -H "X-CSRF-Token: $ADMIN_CSRF" -d "$SYNC_PAYLOAD" http://127.0.0.1:8080/api/admin/catalog/sync)
 if [ "$SYNC_STATUS" != "200" ]; then cat /tmp/catalog-sync.json; cat /tmp/denavand-api.log; exit 1; fi
