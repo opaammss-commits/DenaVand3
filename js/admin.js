@@ -136,7 +136,7 @@ async function mountAdmin() {
         </nav>
         <div class="admin-sidebar-foot">
           <a href="/index.html" class="btn btn-outline btn-sm btn-block">مشاهده فروشگاه</a>
-          <div class="text-muted" style="font-size:0.7rem;text-align:center;">داده‌های نمایشی · بدون احراز هویت سرور</div>
+          <div class="text-muted" style="font-size:0.7rem;text-align:center;">دسترسی محافظت‌شده مدیر</div>
         </div>
       </aside>
 
@@ -191,6 +191,17 @@ async function mountAdmin() {
   document.getElementById('admin-quick-theme')?.addEventListener('change', (e) => {
     setThemeMode(e.target.value);
     showToast(`حالت نمایش به «${THEME_LABELS[e.target.value]}» تغییر یافت.`, 'info');
+  });
+
+  document.getElementById('admin-logout')?.addEventListener('click', async () => {
+    try {
+      await Api.post('/auth/logout', {});
+      adminVerified = false;
+      Api.clearCsrf();
+      renderAdminLogin(document.getElementById('admin-app'));
+    } catch (error) {
+      showToast(error.message || 'خروج امن انجام نشد.', 'error');
+    }
   });
 
   switch (activeSection) {
