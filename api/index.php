@@ -267,6 +267,52 @@ function evaluate_server_discounts(PDO $pdo, array $lines, array $couponCodes, ?
     return ['lines'=>$lines,'appliedDiscounts'=>$applied,'rejectedCoupons'=>$rejected,'totalDiscount'=>$totalDiscount,'finalSubtotal'=>max(0,$rawSubtotal-$totalDiscount)];
 }
 
+function release_order_inventory(PDO $pdo, int $orderId): bool
+{
+    $orderStmt = $pdo->prepare('SELECT id,inventory_released_at FROM orders WHERE id=:id LIMIT 1 FOR UPDATE');
+    $orderStmt->execute([':id'=>$orderId]);
+    $order = $orderStmt->fetch();
+    if (!$order || $order['inventory_released_at'] !== null) return false;
+
+    $itemsStmt = $pdo->prepare('SELECT product_id,variant_key_snapshot,quantity FROM order_items WHERE order_id=:order');
+    $itemsStmt->execute([':order'=>$orderId]);
+    foreach ($itemsStmt->fetchAll() as $item) {
+        if (!$item['product_id']) continue;
+        $qty = (int)$item['quantity'];
+        $variant = null;
+        if (!empty($item['variant_key_snapshot'])) {
+            $variantStmt = $pdo->prepare('SELECT id,stock_quantity FROM product_variants WHERE product_id=:product AND variant_key=:variant LIMIT 1 FOR UPDATE');
+            $variantStmt->execute([':product'=>(int)$item['product_id'],':variant'=>$item['variant_key_snapshot']]);
+            $variant = $variantStmt->fetch();
+        }
+        if ($variant && $variant['stock_quantity'] !== null) {
+            $restore = $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity+:qty WHERE id=:id');
+            $restore->execute([':qty'=>$qty,':id'=>(int)$variant['id']]);
+        } else {
+            $restore = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity+:qty WHERE id=:id');
+            $restore->execute([':qty'=>$qty,':id'=>(int)$item['product_id']]);
+        }
+    }
+    $mark = $pdo->prepare('UPDATE orders SET inventory_released_at=NOW() WHERE id=:id AND inventory_released_at IS NULL');
+    $mark->execute([':id'=>$orderId]);
+    return $mark->rowCount() === 1;
+}
+
+function release_expired_order_inventory(PDO $pdo): int
+{
+    $stmt = $pdo->query("SELECT id FROM orders WHERE status='pending_payment' AND payment_status IN ('unpaid','pending') AND inventory_reserved_until IS NOT NULL AND inventory_reserved_until<=NOW() AND inventory_released_at IS NULL ORDER BY inventory_reserved_until ASC LIMIT 100 FOR UPDATE");
+    $expired = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    $released = 0;
+    foreach ($expired as $orderId) {
+        if (release_order_inventory($pdo,(int)$orderId)) {
+            $update = $pdo->prepare("UPDATE orders SET status='cancelled',status_label='منقضی شده' WHERE id=:id");
+            $update->execute([':id'=>(int)$orderId]);
+            $released++;
+        }
+    }
+    return $released;
+}
+
 function public_uuid(): string
 {
     $bytes = random_bytes(16);
@@ -533,6 +579,7 @@ try {
         $pdo = db();
         $pdo->beginTransaction();
         try {
+            release_expired_order_inventory($pdo);
             $lines = [];
             $subtotal = 0;
             $quantityTotal = 0;
@@ -606,7 +653,7 @@ try {
             if ($total < 1 || $total > 9000000000000) throw new DomainException('مبلغ نهایی سفارش معتبر نیست.');
 
             $orderPublicId = 'DNV-' . strtoupper(bin2hex(random_bytes(5)));
-            $insertOrder = $pdo->prepare("INSERT INTO orders (public_id,user_id,customer_name,customer_email,customer_phone,province,city,address,postal_code,customer_note,items_count,subtotal_toman,discount_toman,shipping_toman,total_toman,shipping_method,payment_method,status,status_label,applied_discounts_json,payment_status) VALUES (:public,:user,:name,:email,:phone,:province,:city,:address,:postal,:note,:count,:subtotal,:discount,:shipping,:total,:shippingMethod,:paymentMethod,'pending_payment','در انتظار پرداخت',:applied,'unpaid')");
+            $insertOrder = $pdo->prepare("INSERT INTO orders (public_id,user_id,customer_name,customer_email,customer_phone,province,city,address,postal_code,customer_note,items_count,subtotal_toman,discount_toman,shipping_toman,total_toman,shipping_method,payment_method,status,status_label,applied_discounts_json,payment_status,inventory_reserved_until) VALUES (:public,:user,:name,:email,:phone,:province,:city,:address,:postal,:note,:count,:subtotal,:discount,:shipping,:total,:shippingMethod,:paymentMethod,'pending_payment','در انتظار پرداخت',:applied,'unpaid',DATE_ADD(NOW(), INTERVAL 24 HOUR))");
             $insertOrder->execute([
                 ':public' => $orderPublicId, ':user' => $sessionUser ? (int)$sessionUser['id'] : null,
                 ':name' => $name, ':email' => $email !== '' ? $email : null, ':phone' => $phone,
@@ -1196,6 +1243,10 @@ try {
     // Admin read APIs — every request is role-checked server-side.
     if ($path === '/admin/orders' && $method === 'GET') {
         require_auth('admin');
+        $pdo = db();
+        $pdo->beginTransaction();
+        try { release_expired_order_inventory($pdo); $pdo->commit(); }
+        catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
         $page = max(1, (int)($_GET['page'] ?? 1));
         $limit = min(100, max(1, (int)($_GET['limit'] ?? 25)));
         $offset = ($page - 1) * $limit;
@@ -1277,7 +1328,7 @@ try {
         $pdo = db();
         $pdo->beginTransaction();
         try {
-            $find = $pdo->prepare('SELECT id, public_id, status, status_label, payment_status FROM orders WHERE public_id=:id LIMIT 1 FOR UPDATE');
+            $find = $pdo->prepare('SELECT id, public_id, status, status_label, payment_status, inventory_released_at FROM orders WHERE public_id=:id LIMIT 1 FOR UPDATE');
             $find->execute([':id' => $orderMatch[1]]);
             $order = $find->fetch();
             if (!$order) {
@@ -1295,6 +1346,9 @@ try {
                 'delivered' => 'تحویل شده',
                 'cancelled' => 'لغو شده',
             ];
+            if ($nextStatus === 'cancelled' && $order['status'] === 'pending_payment' && $order['payment_status'] !== 'paid' && $order['inventory_released_at'] === null) {
+                release_order_inventory($pdo,(int)$order['id']);
+            }
             $before = ['status' => $order['status'], 'statusLabel' => $order['status_label'], 'paymentStatus' => $order['payment_status']];
             $update = $pdo->prepare('UPDATE orders SET status=:status, status_label=:label WHERE id=:id');
             $update->execute([':status' => $nextStatus, ':label' => $labels[$nextStatus], ':id' => (int)$order['id']]);
