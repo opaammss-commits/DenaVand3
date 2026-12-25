@@ -48,11 +48,12 @@ async function request(path, options = {}) {
   if (payload.data && typeof payload.data.csrfToken === 'string') {
     csrfToken = payload.data.csrfToken;
   }
-  return payload.data;
+  return options.includeMeta ? { data: payload.data, meta: payload.meta || {} } : payload.data;
 }
 
 export const Api = {
   get: (path) => request(path, { method: 'GET' }),
+  getWithMeta: (path) => request(path, { method: 'GET', includeMeta: true }),
   post: (path, body = {}) => request(path, { method: 'POST', body }),
   patch: (path, body = {}) => request(path, { method: 'PATCH', body }),
   delete: (path) => request(path, { method: 'DELETE' }),
