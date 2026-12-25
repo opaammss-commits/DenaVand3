@@ -328,6 +328,164 @@ try {
         api_ok($orders);
     }
 
+    if ($path === '/auth/csrf' && $method === 'GET') {
+        if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        api_ok(['csrfToken' => $_SESSION['csrf_token']]);
+    }
+
+    if ($path === '/orders' && $method === 'POST') {
+        require_csrf();
+        $data = json_body();
+        $items = $data['items'] ?? null;
+        $customer = is_array($data['customer'] ?? null) ? $data['customer'] : [];
+        $shippingMethod = (string)($data['shippingMethod'] ?? 'post');
+        $paymentMethod = (string)($data['paymentMethod'] ?? 'gateway-zarinpal');
+        $couponCodes = is_array($data['couponCodes'] ?? null) ? $data['couponCodes'] : [];
+        if (!is_array($items) || count($items) < 1 || count($items) > 50) {
+            api_error(422, 'INVALID_CART', 'سبد خرید معتبر نیست.');
+        }
+        if (!in_array($shippingMethod, ['post','courier'], true)) api_error(422, 'INVALID_SHIPPING', 'روش ارسال معتبر نیست.');
+        if (!in_array($paymentMethod, ['gateway-zarinpal','card-transfer'], true)) api_error(422, 'INVALID_PAYMENT_METHOD', 'روش پرداخت معتبر نیست.');
+
+        $name = trim((string)($customer['name'] ?? ''));
+        $phone = normalize_digits(trim((string)($customer['phone'] ?? '')));
+        $email = strtolower(trim((string)($customer['email'] ?? '')));
+        $province = trim((string)($customer['province'] ?? ''));
+        $city = trim((string)($customer['city'] ?? ''));
+        $address = trim((string)($customer['address'] ?? ''));
+        $postal = normalize_digits(trim((string)($customer['postalCode'] ?? '')));
+        $note = trim((string)($customer['note'] ?? ''));
+        $errors = [];
+        if (mb_strlen($name) < 3 || mb_strlen($name) > 190) $errors['name'] = 'نام گیرنده معتبر نیست.';
+        if (!preg_match('/^09[0-9]{9}$/', $phone)) $errors['phone'] = 'شماره موبایل معتبر ایران وارد کنید.';
+        if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190)) $errors['email'] = 'ایمیل معتبر نیست.';
+        if ($province === '' || mb_strlen($province) > 100) $errors['province'] = 'استان الزامی است.';
+        if ($city === '' || mb_strlen($city) > 100) $errors['city'] = 'شهر الزامی است.';
+        if (mb_strlen($address) < 10) $errors['address'] = 'نشانی دقیق‌تری وارد کنید.';
+        if (!preg_match('/^[0-9]{10}$/', $postal)) $errors['postalCode'] = 'کد پستی باید ۱۰ رقم باشد.';
+        if ($shippingMethod === 'courier' && !in_array($province, ['تهران','استان تهران'], true)) $errors['shippingMethod'] = 'پیک اختصاصی فقط برای استان تهران فعال است.';
+        if ($errors) api_error(422, 'VALIDATION_ERROR', 'اطلاعات گیرنده یا ارسال را بررسی کنید.', $errors);
+
+        $sessionUser = current_user();
+        if ($sessionUser && $sessionUser['role'] !== 'customer') $sessionUser = null;
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $lines = [];
+            $subtotal = 0;
+            $quantityTotal = 0;
+            foreach ($items as $item) {
+                if (!is_array($item)) continue;
+                $productId = trim((string)($item['id'] ?? ''));
+                $qty = (int)($item['qty'] ?? 0);
+                $color = trim((string)($item['color'] ?? ''));
+                $size = trim((string)($item['size'] ?? ''));
+                $customText = trim((string)($item['customText'] ?? ''));
+                if ($productId === '' || $qty < 1 || $qty > 50 || mb_strlen($customText) > 500) {
+                    throw new DomainException('یکی از اقلام سبد خرید اطلاعات معتبری ندارد.');
+                }
+                $productStmt = $pdo->prepare("SELECT p.*, c.public_id AS category_public_id FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.public_id=:id AND p.status='published' AND p.is_available=1 LIMIT 1 FOR UPDATE");
+                $productStmt->execute([':id' => $productId]);
+                $product = $productStmt->fetch();
+                if (!$product) throw new DomainException('یکی از محصولات سبد خرید دیگر قابل سفارش نیست. صفحه را تازه‌سازی کنید.');
+
+                $variantKey = $productId . '|' . $color . '|' . $size . '|' . $customText;
+                $variantStmt = $pdo->prepare('SELECT id, manual_price_toman, stock_quantity, is_active FROM product_variants WHERE product_id=:product AND variant_key=:variant LIMIT 1 FOR UPDATE');
+                $variantStmt->execute([':product' => (int)$product['id'], ':variant' => $variantKey]);
+                $variant = $variantStmt->fetch();
+                if ($variant && !(bool)$variant['is_active']) throw new DomainException('یکی از تنوع‌های انتخاب‌شده دیگر فعال نیست.');
+                $unitPrice = (int)$product['price_toman'];
+                if ($variant && $variant['manual_price_toman'] !== null) {
+                    $unitPrice = (int)$variant['manual_price_toman'];
+                } elseif (!$variant && $size !== '' && $product['size_prices_json']) {
+                    $sizePrices = json_decode((string)$product['size_prices_json'], true);
+                    if (is_array($sizePrices) && isset($sizePrices[$size]) && is_numeric($sizePrices[$size])) $unitPrice = (int)$sizePrices[$size];
+                }
+                if ($unitPrice < 1) throw new DomainException('قیمت یکی از محصولات معتبر نیست.');
+                $stock = $variant && $variant['stock_quantity'] !== null ? (int)$variant['stock_quantity'] : (int)$product['stock_quantity'];
+                if ($stock < $qty) throw new DomainException('موجودی یکی از محصولات برای تعداد درخواستی کافی نیست.');
+                $lineTotal = $unitPrice * $qty;
+                if ($lineTotal > 9000000000000) throw new DomainException('مبلغ سفارش از حد مجاز بیشتر است.');
+                $subtotal += $lineTotal;
+                $quantityTotal += $qty;
+                $lines[] = [
+                    'product' => $product, 'variant' => $variant, 'variantKey' => $variantKey,
+                    'color' => $color, 'size' => $size, 'customText' => $customText,
+                    'qty' => $qty, 'unitPrice' => $unitPrice, 'lineTotal' => $lineTotal,
+                ];
+            }
+            if (!$lines) throw new DomainException('سبد خرید خالی یا نامعتبر است.');
+
+            // Discounts are accepted only after campaigns have been migrated to MySQL.
+            $expectedDiscount = max(0, (int)($data['expectedDiscount'] ?? 0));
+            if ($expectedDiscount > 0 || count($couponCodes) > 0) {
+                throw new DomainException('تخفیف‌های محلی هنوز به موتور تخفیف سرور منتقل نشده‌اند. برای جلوگیری از ثبت مبلغ اشتباه، سفارش ثبت نشد.');
+            }
+            if (isset($data['expectedSubtotal']) && (int)$data['expectedSubtotal'] !== $subtotal) {
+                throw new DomainException('قیمت سبد خرید تغییر کرده است. صفحه را تازه‌سازی و مبلغ جدید را بررسی کنید.');
+            }
+
+            $settingsStmt = $pdo->prepare('SELECT setting_value_json FROM site_settings WHERE setting_key=:key LIMIT 1');
+            $settingsStmt->execute([':key' => 'site_settings']);
+            $siteSettings = json_decode((string)($settingsStmt->fetchColumn() ?: '{}'), true);
+            if (!is_array($siteSettings)) $siteSettings = [];
+            $shippingCost = max(0, (int)($siteSettings['shippingCost'] ?? 145000));
+            $freeThreshold = max(0, (int)($siteSettings['freeShippingThreshold'] ?? 3500000));
+            $shipping = $shippingMethod === 'courier' ? $shippingCost + 75000 : ($subtotal >= $freeThreshold ? 0 : $shippingCost);
+            $total = $subtotal + $shipping;
+            if ($total < 1 || $total > 9000000000000) throw new DomainException('مبلغ نهایی سفارش معتبر نیست.');
+
+            $orderPublicId = 'DNV-' . strtoupper(bin2hex(random_bytes(5)));
+            $insertOrder = $pdo->prepare("INSERT INTO orders (public_id,user_id,customer_name,customer_email,customer_phone,province,city,address,postal_code,customer_note,items_count,subtotal_toman,discount_toman,shipping_toman,total_toman,shipping_method,payment_method,status,status_label,payment_status) VALUES (:public,:user,:name,:email,:phone,:province,:city,:address,:postal,:note,:count,:subtotal,0,:shipping,:total,:shippingMethod,:paymentMethod,'pending_payment','در انتظار پرداخت','unpaid')");
+            $insertOrder->execute([
+                ':public' => $orderPublicId, ':user' => $sessionUser ? (int)$sessionUser['id'] : null,
+                ':name' => $name, ':email' => $email !== '' ? $email : null, ':phone' => $phone,
+                ':province' => $province, ':city' => $city, ':address' => $address, ':postal' => $postal,
+                ':note' => $note !== '' ? $note : null, ':count' => $quantityTotal, ':subtotal' => $subtotal,
+                ':shipping' => $shipping, ':total' => $total, ':shippingMethod' => $shippingMethod, ':paymentMethod' => $paymentMethod,
+            ]);
+            $orderInternalId = (int)$pdo->lastInsertId();
+            $insertItem = $pdo->prepare('INSERT INTO order_items (order_id,product_id,product_public_id,sku_snapshot,title_snapshot,variant_key_snapshot,color_snapshot,size_snapshot,custom_text_snapshot,unit_price_toman,quantity,line_discount_toman,line_total_toman) VALUES (:order,:product,:public,:sku,:title,:variant,:color,:size,:custom,:price,:qty,0,:lineTotal)');
+            foreach ($lines as $line) {
+                $product = $line['product'];
+                $insertItem->execute([
+                    ':order' => $orderInternalId, ':product' => (int)$product['id'], ':public' => $product['public_id'],
+                    ':sku' => $product['sku'], ':title' => $product['title'], ':variant' => $line['variantKey'],
+                    ':color' => $line['color'], ':size' => $line['size'], ':custom' => $line['customText'] !== '' ? $line['customText'] : null,
+                    ':price' => $line['unitPrice'], ':qty' => $line['qty'], ':lineTotal' => $line['lineTotal'],
+                ]);
+                if ($line['variant']) {
+                    if ($line['variant']['stock_quantity'] !== null) {
+                        $stockUpdate = $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
+                        $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$line['variant']['id']]);
+                        if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی تنوع محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
+                    } else {
+                        $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
+                        $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$product['id']]);
+                        if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
+                    }
+                } else {
+                    $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
+                    $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$product['id']]);
+                    if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
+                }
+            }
+            $pdo->commit();
+            api_ok([
+                'orderId' => $orderPublicId, 'status' => 'pending_payment', 'paymentStatus' => 'unpaid',
+                'subtotal' => $subtotal, 'discount' => 0, 'shipping' => $shipping, 'total' => $total,
+                'itemsCount' => $quantityTotal, 'paymentReady' => false,
+                'message' => 'سفارش ثبت شد؛ درگاه پرداخت هنوز پیکربندی نشده است و هیچ پرداختی انجام نشده است.',
+            ], 201);
+        } catch (DomainException $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            api_error(409, 'ORDER_VALIDATION_FAILED', $e->getMessage());
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
     if ($path === '/health' && $method === 'GET') {
         api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
     }
