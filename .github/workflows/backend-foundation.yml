@@ -1,0 +1,51 @@
+name: Backend foundation checks
+
+on:
+  push:
+    branches:
+      - feature/php-backend-foundation
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  php-and-schema:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: denavand_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql, mbstring
+          coverage: none
+      - name: Lint PHP files
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            php -l "$file"
+          done < <(find . -type f -name '*.php' -not -path './node_modules/*' -print0)
+      - name: Import database schema into clean MySQL database
+        env:
+          MYSQL_PWD: root
+        run: mysql --host=127.0.0.1 --user=root denavand_test < backend/database/schema.sql
+      - name: Verify expected schema tables
+        env:
+          MYSQL_PWD: root
+        run: |
+          count=$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='denavand_test'")
+          test "$count" -ge 20
