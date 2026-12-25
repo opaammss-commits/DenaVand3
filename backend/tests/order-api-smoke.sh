@@ -24,14 +24,16 @@ INSERT INTO site_settings (setting_key,setting_value_json)
 VALUES ('site_settings', JSON_OBJECT('shippingCost',145000,'freeShippingThreshold',3500000));
 SQL
 
-php -S 127.0.0.1:8080 api/index.php >/tmp/denavand-api.log 2>&1 &
+printf '%s\n' '<?php require __DIR__ . "/api/index.php";' > router.php
+php -S 127.0.0.1:8080 -t "$PWD" "$PWD/router.php" >/tmp/denavand-api.log 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 
 for attempt in $(seq 1 30); do
-  if curl -fsS http://127.0.0.1:8080/api/health >/tmp/health.json; then break; fi
+  if curl -sS http://127.0.0.1:8080/api/health >/tmp/health.json 2>/dev/null; then break; fi
   sleep 1
 done
+if ! grep -q '"success":true' /tmp/health.json 2>/dev/null; then cat /tmp/denavand-api.log; exit 1; fi
 grep -q '"success":true' /tmp/health.json
 
 curl -fsS -c /tmp/denavand-cookies http://127.0.0.1:8080/api/auth/csrf >/tmp/csrf.json
