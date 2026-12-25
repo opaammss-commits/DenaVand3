@@ -1364,65 +1364,139 @@ function renderCategoriesSection(el) {
 }
 
 function renderOrdersSection(el) {
-  const orders = Store.getOrders();
   const statuses = [
-    { label: 'در حال آماده‌سازی', key: 'warning' },
-    { label: 'ارسال شده', key: 'info' },
-    { label: 'تحویل شده', key: 'success' },
-    { label: 'لغو شده', key: 'error' }
+    { value: 'pending_payment', label: 'در انتظار پرداخت' },
+    { value: 'processing', label: 'در حال آماده‌سازی' },
+    { value: 'shipped', label: 'ارسال شده' },
+    { value: 'delivered', label: 'تحویل شده' },
+    { value: 'cancelled', label: 'لغو شده' }
   ];
+  let page = 1;
+  let busy = false;
 
-  el.innerHTML = `
-    <div class="table-wrap">
-      <table class="admin-table">
-        <thead><tr><th>شماره</th><th>مشتری</th><th>موبایل</th><th>شهر</th><th>مبلغ</th><th>تغییر وضعیت</th></tr></thead>
-        <tbody>
-          ${orders.map((o) => `
-            <tr>
-              <td class="mono">${escapeHTML(o.id)}</td>
-              <td>${escapeHTML(o.customer)}</td>
-              <td class="tabular">${escapeHTML(o.phone)}</td>
-              <td>${escapeHTML(o.city)}</td>
-              <td class="tabular">${formatToman(o.total)}</td>
-              <td>
-                <select class="select" data-order-status="${escapeHTML(o.id)}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
-                  ${statuses.map((s) => `<option value="${s.label}|${s.key}" ${o.status === s.label ? 'selected' : ''}>${s.label}</option>`).join('')}
-                </select>
-              </td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`;
-
-  el.querySelectorAll('[data-order-status]').forEach((sel) =>
-    sel.addEventListener('change', (e) => {
-      const [status, statusKey] = e.target.value.split('|');
-      const next = Store.getOrders().map((o) => (o.id === sel.dataset.orderStatus ? { ...o, status, statusKey } : o));
-      Store.setOrders(next);
-      showToast('وضعیت سفارش نمونه به‌روزرسانی شد.', 'success');
-    })
-  );
+  const load = async () => {
+    el.innerHTML = '<div class="notice-bar">در حال دریافت سفارش‌های ثبت‌شده از سرور…</div>';
+    try {
+      const result = await Api.getWithMeta(`/admin/orders?page=${page}&limit=25`);
+      const orders = Array.isArray(result.data) ? result.data : [];
+      const meta = result.meta || {};
+      el.innerHTML = `
+        <div class="notice-bar" style="margin-bottom:1rem;">این فهرست مستقیماً از پایگاه داده خوانده می‌شود. تغییر وضعیت فقط وضعیت عملیاتی سفارش را تغییر می‌دهد و وضعیت پرداخت را دست‌کاری نمی‌کند.</div>
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead><tr><th>شماره سفارش</th><th>مشتری</th><th>موبایل</th><th>شهر</th><th>مبلغ</th><th>پرداخت</th><th>وضعیت سفارش</th></tr></thead>
+            <tbody>
+              ${orders.map((o) => `
+                <tr>
+                  <td class="mono">${escapeHTML(o.orderId)}</td>
+                  <td>${escapeHTML(o.customer || '—')}</td>
+                  <td class="tabular">${escapeHTML(o.phone || '—')}</td>
+                  <td>${escapeHTML(o.city || '—')}</td>
+                  <td class="tabular">${formatToman(o.total)}</td>
+                  <td>${escapeHTML(({paid:'پرداخت‌شده',unpaid:'پرداخت‌نشده',pending:'در انتظار',failed:'ناموفق',refunded:'بازپرداخت‌شده'})[o.paymentStatus] || o.paymentStatus || '—')}</td>
+                  <td>
+                    <select class="select" data-order-status="${escapeHTML(o.orderId)}" data-current-status="${escapeHTML(o.statusCode || '')}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
+                      ${statuses.map((s) => `<option value="${s.value}" ${(o.statusCode || '') === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
+                    </select>
+                  </td>
+                </tr>`).join('') || '<tr><td colspan="7" class="text-muted">هنوز سفارشی در پایگاه داده ثبت نشده است.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-top:1rem;flex-wrap:wrap;">
+          <span class="text-muted">صفحه ${toPersianDigits(meta.page || page)} از ${toPersianDigits(meta.pages || 1)} — مجموع ${toPersianDigits(meta.total || orders.length)} سفارش</span>
+          <div style="display:flex;gap:.5rem;">
+            <button type="button" class="btn btn-outline btn-sm" id="orders-prev" ${page <= 1 ? 'disabled' : ''}>قبلی</button>
+            <button type="button" class="btn btn-outline btn-sm" id="orders-next" ${page >= (meta.pages || 1) ? 'disabled' : ''}>بعدی</button>
+          </div>
+        </div>`;
+      el.querySelector('#orders-prev')?.addEventListener('click', () => { if (page > 1) { page--; load(); } });
+      el.querySelector('#orders-next')?.addEventListener('click', () => { if (page < (meta.pages || 1)) { page++; load(); } });
+      el.querySelectorAll('[data-order-status]').forEach((select) => {
+        select.addEventListener('change', async () => {
+          if (busy) return;
+          const previous = select.dataset.currentStatus;
+          const next = select.value;
+          if (!next || next === previous) return;
+          busy = true;
+          select.disabled = true;
+          try {
+            await Api.patch(`/admin/orders/${encodeURIComponent(select.dataset.orderStatus)}`, { status: next });
+            showToast('وضعیت سفارش در پایگاه داده ذخیره شد.', 'success');
+            select.dataset.currentStatus = next;
+          } catch (error) {
+            select.value = previous;
+            showToast(error.message || 'ذخیره وضعیت سفارش انجام نشد.', 'error');
+          } finally {
+            busy = false;
+            if (select.isConnected) select.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      el.innerHTML = `<div class="notice-bar" role="alert">دریافت سفارش‌ها ناموفق بود: ${escapeHTML(error.message || 'خطای نامشخص')} <button type="button" class="btn btn-outline btn-sm" id="orders-retry">تلاش مجدد</button></div>`;
+      el.querySelector('#orders-retry')?.addEventListener('click', load);
+    }
+  };
+  load();
 }
 
 function renderCustomersSection(el) {
-  el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">داده‌های مشتریان در این بخش کاملاً نمایشی است.</div>
-    <div class="table-wrap">
-      <table class="admin-table">
-        <thead><tr><th>نام</th><th>ایمیل</th><th>شهر</th><th>سفارش‌ها</th><th>جمع خرید</th><th>عضویت</th></tr></thead>
-        <tbody>
-          ${DEMO_CUSTOMERS.map((c) => `
-            <tr>
-              <td><strong>${escapeHTML(c.name)}</strong></td>
-              <td class="mono">${escapeHTML(c.email)}</td>
-              <td>${escapeHTML(c.city)}</td>
-              <td class="tabular">${toPersianDigits(c.orders)}</td>
-              <td class="tabular">${formatToman(c.spent)}</td>
-              <td class="tabular">${escapeHTML(c.joined)}</td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`;
+  let page = 1;
+  let query = '';
+  const load = async () => {
+    el.innerHTML = '<div class="notice-bar">در حال دریافت فهرست مشتریان از سرور…</div>';
+    try {
+      const result = await Api.getWithMeta(`/admin/customers?page=${page}&limit=25&q=${encodeURIComponent(query)}`);
+      const customers = Array.isArray(result.data) ? result.data : [];
+      const meta = result.meta || {};
+      el.innerHTML = `
+        <form id="customers-search" style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-bottom:1rem;">
+          <input class="input" id="customers-query" value="${escapeHTML(query)}" placeholder="جست‌وجو بر اساس نام، ایمیل یا موبایل" style="max-width:360px;" />
+          <button type="submit" class="btn btn-primary btn-sm">جست‌وجو</button>
+          <button type="button" class="btn btn-outline btn-sm" id="customers-reset">پاک‌کردن</button>
+        </form>
+        <div class="notice-bar" style="margin-bottom:1rem;">اطلاعات مشتریان و مجموع خریدهای پرداخت‌شده از پایگاه داده خوانده می‌شود. شهر از آخرین نشانی ثبت‌شده مشتری نمایش داده می‌شود.</div>
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead><tr><th>نام</th><th>ایمیل</th><th>موبایل</th><th>شهر</th><th>سفارش‌ها</th><th>جمع خرید پرداخت‌شده</th><th>عضویت</th><th>وضعیت حساب</th></tr></thead>
+            <tbody>
+              ${customers.map((c) => `
+                <tr>
+                  <td><strong>${escapeHTML(c.name || '—')}</strong></td>
+                  <td class="mono">${escapeHTML(c.email || '—')}</td>
+                  <td class="tabular">${escapeHTML(c.phone || '—')}</td>
+                  <td>${escapeHTML(c.city || '—')}</td>
+                  <td class="tabular">${toPersianDigits(c.ordersCount)}</td>
+                  <td class="tabular">${formatToman(c.paidTotal)}</td>
+                  <td class="tabular">${escapeHTML((c.createdAt || '').slice(0,10) || '—')}</td>
+                  <td><span class="status-text status-text--${c.isActive ? 'success' : 'error'}">${c.isActive ? 'فعال' : 'غیرفعال'}</span></td>
+                </tr>`).join('') || '<tr><td colspan="8" class="text-muted">مشتری‌ای با این مشخصات پیدا نشد.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-top:1rem;flex-wrap:wrap;">
+          <span class="text-muted">صفحه ${toPersianDigits(meta.page || page)} از ${toPersianDigits(meta.pages || 1)} — مجموع ${toPersianDigits(meta.total || customers.length)} مشتری</span>
+          <div style="display:flex;gap:.5rem;">
+            <button type="button" class="btn btn-outline btn-sm" id="customers-prev" ${page <= 1 ? 'disabled' : ''}>قبلی</button>
+            <button type="button" class="btn btn-outline btn-sm" id="customers-next" ${page >= (meta.pages || 1) ? 'disabled' : ''}>بعدی</button>
+          </div>
+        </div>`;
+      el.querySelector('#customers-search')?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        query = el.querySelector('#customers-query').value.trim();
+        page = 1;
+        load();
+      });
+      el.querySelector('#customers-reset')?.addEventListener('click', () => { query = ''; page = 1; load(); });
+      el.querySelector('#customers-prev')?.addEventListener('click', () => { if (page > 1) { page--; load(); } });
+      el.querySelector('#customers-next')?.addEventListener('click', () => { if (page < (meta.pages || 1)) { page++; load(); } });
+    } catch (error) {
+      el.innerHTML = `<div class="notice-bar" role="alert">دریافت مشتریان ناموفق بود: ${escapeHTML(error.message || 'خطای نامشخص')} <button type="button" class="btn btn-outline btn-sm" id="customers-retry">تلاش مجدد</button></div>`;
+      el.querySelector('#customers-retry')?.addEventListener('click', load);
+    }
+  };
+  load();
 }
 
 function renderInventorySection(el) {
