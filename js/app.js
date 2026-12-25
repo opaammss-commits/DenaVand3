@@ -5,6 +5,7 @@
 
 import { initTheme } from './theme-manager.js';
 import { Store } from './storage.js';
+import { Api } from './api-client.js';
 import { mountStoreShell } from './shell.js';
 import { initHomepage } from './homepage.js';
 import { initCatalogPage } from './filters.js';
@@ -23,16 +24,6 @@ import {
 } from './seo-engine.js';
 
 initTheme();
-
-// Execute configured client-side redirects when visiting an old URL
-try {
-  const redir = resolveRedirect(`${window.location.pathname}${window.location.search}`, Store.getSeoRedirects());
-  if (redir && redir.destination && redir.destination !== `${window.location.pathname}${window.location.search}`) {
-    window.location.replace(redir.destination);
-  }
-} catch {
-  // ignore redirect check errors
-}
 
 function applyStaticPageSeo(page) {
   const globalSeo = Store.getSeoSettings();
@@ -71,10 +62,55 @@ function applyStaticPageSeo(page) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  const page = document.body.dataset.page || '';
+async function hydratePublicStore() {
+  try {
+    const [categories, journal, config] = await Promise.all([
+      Api.get('/categories'), Api.get('/journal'), Api.get('/site-config')
+    ]);
+    if (Array.isArray(categories) && categories.length) Store.setCategories(categories);
+    if (Array.isArray(journal) && journal.length) Store.setJournal(journal);
+    if (config && typeof config === 'object') {
+      if (config.site_settings) Store.setSettings(config.site_settings);
+      if (config.discount_settings) Store.setDiscountSettings(config.discount_settings);
+      if (config.homepage_config) Store.setHomepageConfig(config.homepage_config);
+      if (config.theme_config) Store.setThemeConfig(config.theme_config);
+      if (config.seo_settings) Store.setSeoSettings(config.seo_settings);
+      if (config.seo_pages) Store.setSeoPages(config.seo_pages);
+      if (config.seo_redirects) Store.setSeoRedirects(config.seo_redirects);
+      if (config.trust_modal) Store.setTrustModalConfig(config.trust_modal);
+      if (config.customize_button) Store.setCustomizeBtnConfig(config.customize_button);
+    }
+    const first = await Api.get('/products?page=1&limit=60');
+    const all = Array.isArray(first) ? [...first] : [];
+    let page = 2;
+    let more = Array.isArray(first) && first.length === 60;
+    while (more && page <= 50) {
+      const next = await Api.get(`/products?page=${page}&limit=60`);
+      if (!Array.isArray(next) || next.length === 0) break;
+      all.push(...next);
+      more = next.length === 60;
+      page++;
+    }
+    if (all.length) Store.setProducts(all);
+  } catch (error) {
+    console.warn('[DENAVAND] Server hydration skipped:', error?.message || error);
+  }
+}
 
+document.addEventListener('DOMContentLoaded', async () => {
+  const page = document.body.dataset.page || '';
   if (page !== 'admin') {
+    await hydratePublicStore();
+    try {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      const redir = resolveRedirect(currentPath, Store.getSeoRedirects());
+      if (redir && redir.destination && redir.destination !== currentPath) {
+        window.location.replace(redir.destination);
+        return;
+      }
+    } catch {
+      // ignore redirect check errors
+    }
     mountStoreShell();
     applyStaticPageSeo(page);
   }
