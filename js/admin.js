@@ -26,7 +26,7 @@ const ADMIN_SECTIONS = [
   { id: 'categories', label: 'مدیریت دسته‌بندی‌ها', icon: ICONS.layers },
   { id: 'orders', label: 'سفارش‌ها', icon: ICONS.bag },
   { id: 'customers', label: 'مشتریان', icon: ICONS.user },
-  { id: 'messages', label: 'پیام‌های تماس', icon: ICONS.mail },
+  { id: 'messages', label: 'پیام‌های تماس', icon: ICONS.fileText },
   { id: 'inventory', label: 'مدیریت موجودی', icon: ICONS.filter },
   { id: 'coupons', label: 'تخفیف‌ها و کدها', icon: ICONS.check },
   { id: 'discounts-pro', label: 'سیستم تخفیف پیشرفته', icon: ICONS.percent },
