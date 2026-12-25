@@ -4,6 +4,7 @@
  */
 
 import { Store } from './storage.js';
+import { Api } from './api-client.js';
 import { ICONS } from './icons.js';
 import { escapeHTML, formatToman, getParam, renderMedia, showToast } from './utils.js';
 import { getCategoryName } from './products.js';
@@ -164,7 +165,7 @@ export function initCustomizePage() {
       </aside>
     </div>`;
 
-  document.getElementById('customize-request-form')?.addEventListener('submit', (e) => {
+  document.getElementById('customize-request-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const details = document.getElementById('cust-details').value.trim();
     const phone = document.getElementById('cust-phone').value.trim();
@@ -180,25 +181,30 @@ export function initCustomizePage() {
     const extraNote = document.getElementById('cust-budget').value.trim();
     if (extraNote) noteParts.push(extraNote);
 
-    const reqCode = `${isBulk ? 'BLK' : 'CST'}-${Math.floor(1000 + Math.random() * 8999)}`;
-    const now = new Date().toLocaleDateString('fa-IR');
-    const saved = Store.addCustomRequest({
-      id: `req-${Date.now()}`,
-      code: reqCode,
-      productId: product.id,
-      productTitle: product.title,
-      productCode: product.code,
-      details,
-      customerName: document.getElementById('cust-name').value.trim() || 'مشتری مهمان',
-      customerPhone: phone,
-      note: noteParts.join(' · '),
-      date: now
-    });
-
-    if (!saved) {
-      showToast('خطا در ذخیره‌سازی درخواست. لطفاً دوباره تلاش کنید.', 'error');
-      return;
+    const submitButton = e.currentTarget.querySelector('[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    try {
+      await Api.get('/auth/csrf');
+      const saved = await Api.post('/custom-requests', {
+        customerName: document.getElementById('cust-name').value.trim() || 'مشتری مهمان',
+        customerPhone: phone,
+        customerEmail: Store.getAccount()?.email || '',
+        productId: product.id,
+        details,
+        note: noteParts.join(' · '),
+        quantity: Number(qtyVal) || 0
+      });
+      const reqCode = saved.requestId;
+      document.getElementById('customize-form-wrap').classList.add('hidden');
+      document.getElementById('customize-req-code').textContent = `کد پیگیری درخواست: ${reqCode}`;
+      document.getElementById('customize-success-wrap').classList.remove('hidden');
+      showToast(isBulk ? 'درخواست سفارش عمده شما در سرور ثبت شد.' : 'درخواست شخصی‌سازی شما در سرور ثبت شد.', 'success');
+    } catch (error) {
+      showToast(error.message || 'ثبت درخواست در سرور انجام نشد.', 'error');
+      if (submitButton?.isConnected) submitButton.disabled = false;
     }
+  });
+}
 
     document.getElementById('customize-form-wrap').classList.add('hidden');
     document.getElementById('customize-req-code').textContent = `کد پیگیری درخواست: ${reqCode}`;
