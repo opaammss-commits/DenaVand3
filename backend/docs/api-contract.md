@@ -99,6 +99,8 @@ Every route below requires an authenticated active admin session and CSRF valida
 | POST | \`/admin/media\` | Authorized media upload |
 | GET | \`/admin/reports\` | Reports based only on persisted non-demo orders |
 | GET | \`/admin/audit-logs\` | Read-only admin activity history |
+| GET | \`/admin/orders\` | Paginated admin order list with item snapshots; optional status filter |
+| GET | \`/admin/customers\` | Paginated customer list with search and paid-order aggregates |
 
 The current dashboard contains more than these initial resource groups. Before wiring the UI, enumerate every admin action and add any missing route; do not remove or silently disable an existing dashboard section.
 
