@@ -148,7 +148,7 @@ try {
         $identifier = trim((string)($data['identifier'] ?? $data['username'] ?? ''));
         $password = (string)($data['password'] ?? '');
         if ($identifier === '' || $password === '') api_error(422, 'VALIDATION_ERROR', 'نام کاربری و رمز عبور الزامی است.');
-        $identifierHash = hash('sha256', mb_strtolower($identifier, 'UTF-8') . DB_PASS);
+        $identifierHash = hash('sha256', strtolower($identifier) . DB_PASS);
         $ipHash = hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown') . DB_PASS);
         $attempts = db()->prepare("SELECT COUNT(*) FROM auth_login_attempts WHERE identifier_hash=:identifier AND ip_hash=:ip AND attempted_at >= (NOW() - INTERVAL 15 MINUTE) AND was_successful=0");
         $attempts->execute([':identifier' => $identifierHash, ':ip' => $ipHash]);
