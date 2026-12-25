@@ -142,3 +142,7 @@ The current frontend is a static/Vite-built site with a central localStorage rep
 - `POST /custom-requests`: guest/customer customization inquiry; validates contact data and product identity and stores the request in MySQL.
 - `GET /admin/custom-requests` and `DELETE /admin/custom-requests/{publicId}`: protected request inbox and audited deletion.
 - `GET /admin/media`, `POST /admin/media/upload`, `DELETE /admin/media/{publicId}`: protected media library; upload accepts JPEG/PNG/WebP/GIF up to 8 MB, verifies MIME and image dimensions, uses random filenames, and stores files under the non-executable uploads directory.
+
+
+## Public discount catalog
+- `GET /discounts` returns active public campaign rules, currently active coupon codes, and discount display settings. Customer allowlists are intentionally not exposed; the order transaction independently validates customer eligibility and all usage limits against MySQL.
