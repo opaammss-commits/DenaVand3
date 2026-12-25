@@ -326,6 +326,8 @@ export function initCheckoutPage() {
         return ctx.totalDiscount;
       }
 
+      const submitButton = root.querySelector('#checkout-form [type="submit"]');
+      if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'در حال ثبت سفارش…'; }
       try {
         await Api.get('/auth/csrf');
         const serverOrder = await Api.post('/orders', {
@@ -361,6 +363,7 @@ export function initCheckoutPage() {
         showToast('سفارش در پایگاه داده ثبت شد؛ پرداخت هنوز انجام نشده است.', 'success');
       } catch (error) {
         showToast(error.message || 'ثبت سفارش در سرور ناموفق بود.', 'error');
+        if (submitButton?.isConnected) { submitButton.disabled = false; submitButton.textContent = 'اعتبارسنجی و ثبت پیش‌نویس سفارش'; }
       }
       return;
 
