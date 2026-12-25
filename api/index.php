@@ -105,6 +105,168 @@ function normalize_digits(string $value): string
         '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
     ]);
 }
+
+function evaluate_server_discounts(PDO $pdo, array $lines, array $couponCodes, ?array $user, string $phone, int $rawSubtotal, array $settings): array
+{
+    $allowStacking = !empty($settings['allowStacking']);
+    $maxStacked = max(1, min(10, (int)($settings['maxStackedDiscounts'] ?? 2)));
+    $stackMode = ($settings['stackMode'] ?? 'sequential') === 'additive' ? 'additive' : 'sequential';
+    $preventAlreadyDiscounted = ($settings['preventAlreadyDiscounted'] ?? true) !== false;
+    foreach ($lines as &$line) {
+        $line['remainingLineTotal'] = (int)$line['lineTotal'];
+        $line['lineDiscount'] = 0;
+        $line['appliedCampaigns'] = [];
+        $line['alreadyDiscounted'] = (int)($line['product']['old_price_toman'] ?? 0) > (int)$line['unitPrice'];
+    }
+    unset($line);
+
+    $campaigns = [];
+    $autoStmt = $pdo->query("SELECT c.*, NULL AS coupon_id, NULL AS coupon_code, 1 AS coupon_active, 0 AS coupon_max_usage, 0 AS coupon_used_count FROM discount_campaigns c WHERE c.is_active=1 AND c.application='automatic' ORDER BY c.priority ASC,c.id ASC FOR UPDATE");
+    foreach ($autoStmt->fetchAll() as $row) $campaigns[] = ['row'=>$row,'couponId'=>null,'couponCode'=>'','automatic'=>true,'couponMax'=>0,'couponUsed'=>0];
+
+    $normalizedCodes = [];
+    foreach ($couponCodes as $rawCode) {
+        $code = strtoupper(trim((string)$rawCode));
+        if ($code !== '' && !in_array($code, $normalizedCodes, true)) $normalizedCodes[] = $code;
+    }
+    $couponStmt = $pdo->prepare("SELECT c.*, cp.id AS coupon_id, cp.code AS coupon_code, cp.is_active AS coupon_active, cp.max_usage AS coupon_max_usage, cp.used_count AS coupon_used_count FROM discount_coupons cp INNER JOIN discount_campaigns c ON c.id=cp.campaign_id WHERE cp.code=:code AND c.is_active=1 AND c.application='coupon' LIMIT 1 FOR UPDATE");
+    $rejected = [];
+    foreach ($normalizedCodes as $code) {
+        $couponStmt->execute([':code'=>$code]);
+        $row = $couponStmt->fetch();
+        if (!$row) {
+            $rejected[] = ['code'=>$code,'reasonCode'=>'not_found','message'=>"کد تخفیف «{$code}» در سامانه ثبت نشده یا غیرفعال است."];
+            continue;
+        }
+        $campaigns[] = [
+            'row'=>$row,'couponId'=>(int)$row['coupon_id'],'couponCode'=>$code,'automatic'=>false,
+            'couponMax'=>(int)$row['coupon_max_usage'],'couponUsed'=>(int)$row['coupon_used_count']
+        ];
+    }
+
+    $customerIdentifiers = array_filter([
+        $user['public_id'] ?? '', $user['email'] ?? '', $phone
+    ], static fn($v) => trim((string)$v) !== '');
+    $applied = [];
+    $appliedCampaignIds = [];
+    $usageCampaignStmt = $pdo->prepare('SELECT COUNT(*) FROM discount_redemptions WHERE campaign_id=:campaign');
+    $usageCouponStmt = $pdo->prepare('SELECT COUNT(*) FROM discount_redemptions WHERE coupon_id=:coupon');
+    $usageCustomerStmt = $pdo->prepare('SELECT COUNT(*) FROM discount_redemptions WHERE campaign_id=:campaign AND ((:userA IS NOT NULL AND user_id=:userB) OR (:phoneA <> "" AND customer_phone=:phoneB))');
+    $ordersCustomerStmt = $pdo->prepare('SELECT COUNT(*) FROM orders WHERE ((:userA IS NOT NULL AND user_id=:userB) OR (:phoneA <> "" AND customer_phone=:phoneB))');
+
+    foreach ($campaigns as $candidate) {
+        $campaign = $candidate['row'];
+        $code = $candidate['couponCode'];
+        $isAutomatic = $candidate['automatic'];
+        $fail = static function(string $reason, string $message) use (&$rejected, $code, $isAutomatic): void {
+            if (!$isAutomatic) $rejected[] = ['code'=>$code,'reasonCode'=>$reason,'message'=>$message];
+        };
+        if (!(bool)$campaign['is_active']) { $fail('inactive','این کمپین غیرفعال است.'); continue; }
+        if (!$isAutomatic && !(bool)$campaign['coupon_active']) { $fail('coupon_inactive','این کد تخفیف غیرفعال است.'); continue; }
+
+        $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Tehran'));
+        if (!empty($campaign['starts_at']) && $now < new DateTimeImmutable((string)$campaign['starts_at'], new DateTimeZone('Asia/Tehran'))) {
+            $fail('not_started','زمان شروع این تخفیف فرا نرسیده است.'); continue;
+        }
+        if (!empty($campaign['ends_at']) && $now > new DateTimeImmutable((string)$campaign['ends_at'], new DateTimeZone('Asia/Tehran'))) {
+            $fail('expired','مهلت استفاده از این تخفیف به پایان رسیده است.'); continue;
+        }
+
+        $usageCampaignStmt->execute([':campaign'=>(int)$campaign['id']]);
+        $campaignUsage = max((int)$campaign['used_count'], (int)$usageCampaignStmt->fetchColumn());
+        $campaignLimit = (int)$campaign['max_total_usage'];
+        if ($campaignLimit > 0 && $campaignUsage >= $campaignLimit) { $fail('usage_limit','سقف استفاده از این کمپین تکمیل شده است.'); continue; }
+        if (!$isAutomatic) {
+            $usageCouponStmt->execute([':coupon'=>(int)$candidate['couponId']]);
+            $couponUsage = max((int)$candidate['couponUsed'], (int)$usageCouponStmt->fetchColumn());
+            if ((int)$candidate['couponMax'] > 0 && $couponUsage >= (int)$candidate['couponMax']) { $fail('coupon_usage_limit','سقف استفاده از این کد تخفیف تکمیل شده است.'); continue; }
+        }
+
+        if ((int)$campaign['max_usage_per_customer'] > 0 && ($user || $phone !== '')) {
+            $uid = $user ? (int)$user['id'] : null;
+            $usageCustomerStmt->execute([':campaign'=>(int)$campaign['id'],':userA'=>$uid,':userB'=>$uid,':phoneA'=>$phone,':phoneB'=>$phone]);
+            if ((int)$usageCustomerStmt->fetchColumn() >= (int)$campaign['max_usage_per_customer']) { $fail('customer_limit','سقف استفاده شما از این تخفیف تکمیل شده است.'); continue; }
+        }
+        if ((bool)$campaign['first_purchase_only'] && ($user || $phone !== '')) {
+            $uid = $user ? (int)$user['id'] : null;
+            $ordersCustomerStmt->execute([':userA'=>$uid,':userB'=>$uid,':phoneA'=>$phone,':phoneB'=>$phone]);
+            if ((int)$ordersCustomerStmt->fetchColumn() > 0) { $fail('first_purchase_only','این تخفیف فقط برای اولین خرید قابل استفاده است.'); continue; }
+        }
+
+        $eligibleCustomers = json_decode((string)($campaign['eligible_customers_json'] ?? '[]'), true) ?: [];
+        if ($eligibleCustomers) {
+            $matches = false;
+            foreach ($eligibleCustomers as $identifier) if (in_array((string)$identifier, $customerIdentifiers, true)) { $matches = true; break; }
+            if (!$matches) { $fail('not_eligible_customer','این تخفیف برای حساب شما فعال نیست.'); continue; }
+        }
+        if ($rawSubtotal < (int)$campaign['min_order_toman']) { $fail('min_order','حداقل مبلغ سفارش برای این تخفیف تأمین نشده است.'); continue; }
+
+        if (count($applied) > 0) {
+            $hasNonStackable = count(array_filter($applied, static fn($x) => !$x['stackable'])) > 0;
+            if (!$allowStacking || $hasNonStackable || !(bool)$campaign['is_stackable']) { $fail('stacking_blocked','قوانین این کمپین اجازه ترکیب با تخفیف‌های اعمال‌شده را نمی‌دهد.'); continue; }
+            if (count($applied) >= $maxStacked) { $fail('max_stacked','حداکثر تعداد تخفیف‌های قابل ترکیب اعمال شده است.'); continue; }
+        }
+        if (in_array((string)$campaign['public_id'], $appliedCampaignIds, true)) { $fail('duplicate_code','این کمپین قبلاً روی سفارش اعمال شده است.'); continue; }
+
+        $eligibleProducts = json_decode((string)($campaign['eligible_products_json'] ?? '[]'), true) ?: [];
+        $excludedProducts = json_decode((string)($campaign['excluded_products_json'] ?? '[]'), true) ?: [];
+        $eligibleCategories = json_decode((string)($campaign['eligible_categories_json'] ?? '[]'), true) ?: [];
+        $eligibleLines = [];
+        foreach ($lines as $idx=>$line) {
+            $product = $line['product'];
+            $pid = (string)$product['public_id'];
+            $categoryId = (string)($product['category_public_id'] ?? '');
+            if (in_array($pid, $excludedProducts, true)) continue;
+            if ($preventAlreadyDiscounted && $line['alreadyDiscounted']) continue;
+            if ($campaign['scope'] === 'products' && !in_array($pid, $eligibleProducts, true)) continue;
+            if ($campaign['scope'] === 'categories' && !in_array($categoryId, $eligibleCategories, true)) continue;
+            if ($line['remainingLineTotal'] > 0) $eligibleLines[] = $idx;
+        }
+        if (!$eligibleLines) { $fail('no_eligible_products','هیچ‌یک از کالاهای سفارش مشمول این تخفیف نیست.'); continue; }
+        $eligibleQty = 0; $eligibleBase = 0; $maxRemaining = 0;
+        foreach ($eligibleLines as $idx) {
+            $eligibleQty += (int)$lines[$idx]['qty'];
+            $eligibleBase += $stackMode === 'sequential' ? (int)$lines[$idx]['remainingLineTotal'] : (int)$lines[$idx]['lineTotal'];
+            $maxRemaining += (int)$lines[$idx]['remainingLineTotal'];
+        }
+        if ($eligibleQty < max(1,(int)$campaign['min_quantity'])) { $fail('min_qty','تعداد کالاهای مشمول برای استفاده از این تخفیف کافی نیست.'); continue; }
+        $base = max(0, $eligibleBase);
+        $amount = $campaign['discount_type'] === 'percent'
+            ? (int)round($base * min(100,(int)$campaign['value']) / 100)
+            : (int)$campaign['value'];
+        if ((int)$campaign['max_discount_toman'] > 0) $amount = min($amount,(int)$campaign['max_discount_toman']);
+        $amount = min($amount,$maxRemaining);
+        if ($amount <= 0) { $fail('zero_value','مبلغ تخفیف این کمپین صفر است.'); continue; }
+
+        $distributed = 0;
+        foreach ($eligibleLines as $position=>$idx) {
+            $weight = $stackMode === 'sequential' ? (int)$lines[$idx]['remainingLineTotal'] : (int)$lines[$idx]['lineTotal'];
+            $share = $position === count($eligibleLines)-1
+                ? $amount-$distributed
+                : (int)round($amount * $weight / max(1,$eligibleBase));
+            $share = max(0,min((int)$lines[$idx]['remainingLineTotal'],$share));
+            $lines[$idx]['remainingLineTotal'] -= $share;
+            $lines[$idx]['lineDiscount'] += $share;
+            $distributed += $share;
+            if ($share > 0) $lines[$idx]['appliedCampaigns'][] = ['campaignId'=>$campaign['public_id'],'title'=>$campaign['title'],'couponCode'=>$code,'amount'=>$share];
+        }
+        if ($distributed <= 0) continue;
+        $applied[] = [
+            'campaignId'=>$campaign['public_id'],'title'=>$campaign['title'],'couponCode'=>$code,
+            'automatic'=>$isAutomatic,'type'=>$campaign['discount_type'],'value'=>(int)$campaign['value'],
+            'maxDiscountAmount'=>(int)$campaign['max_discount_toman'],'scope'=>$campaign['scope'],
+            'priority'=>(int)$campaign['priority'],'stackable'=>(bool)$campaign['is_stackable'],'amount'=>$distributed,
+            'campaignDbId'=>(int)$campaign['id'],'couponDbId'=>$candidate['couponId']
+        ];
+        $appliedCampaignIds[] = (string)$campaign['public_id'];
+    }
+
+    $totalDiscount = min($rawSubtotal, array_sum(array_map(static fn($x)=>(int)$x['amount'],$applied)));
+    foreach ($lines as &$line) $line['finalLineTotal'] = max(0,(int)$line['lineTotal']-(int)$line['lineDiscount']);
+    unset($line);
+    return ['lines'=>$lines,'appliedDiscounts'=>$applied,'rejectedCoupons'=>$rejected,'totalDiscount'=>$totalDiscount,'finalSubtotal'=>max(0,$rawSubtotal-$totalDiscount)];
+}
+
 function public_uuid(): string
 {
     $bytes = random_bytes(16);
@@ -416,44 +578,67 @@ try {
             }
             if (!$lines) throw new DomainException('سبد خرید خالی یا نامعتبر است.');
 
-            // Discounts are accepted only after campaigns have been migrated to MySQL.
-            $expectedDiscount = max(0, (int)($data['expectedDiscount'] ?? 0));
-            if ($expectedDiscount > 0 || count($couponCodes) > 0) {
-                throw new DomainException('تخفیف‌های محلی هنوز به موتور تخفیف سرور منتقل نشده‌اند. برای جلوگیری از ثبت مبلغ اشتباه، سفارش ثبت نشد.');
+            $settingsStmt = $pdo->prepare('SELECT setting_key, setting_value_json FROM site_settings WHERE setting_key IN (:siteKey,:discountKey)');
+            $settingsStmt->execute([':siteKey'=>'site_settings',':discountKey'=>'discount_settings']);
+            $storedSettings = [];
+            foreach ($settingsStmt->fetchAll() as $settingRow) $storedSettings[$settingRow['setting_key']] = json_decode((string)$settingRow['setting_value_json'], true) ?: [];
+            $siteSettings = $storedSettings['site_settings'] ?? [];
+            $discountSettings = $storedSettings['discount_settings'] ?? [];
+            $discountEvaluation = evaluate_server_discounts($pdo, $lines, $couponCodes, $sessionUser, $phone, $subtotal, $discountSettings);
+            if (!empty($discountEvaluation['rejectedCoupons'])) {
+                throw new DomainException($discountEvaluation['rejectedCoupons'][0]['message']);
             }
+            $lines = $discountEvaluation['lines'];
+            $appliedDiscounts = $discountEvaluation['appliedDiscounts'];
+            $discountTotal = (int)$discountEvaluation['totalDiscount'];
+            $finalSubtotal = max(0,$subtotal-$discountTotal);
             if (isset($data['expectedSubtotal']) && (int)$data['expectedSubtotal'] !== $subtotal) {
                 throw new DomainException('قیمت سبد خرید تغییر کرده است. صفحه را تازه‌سازی و مبلغ جدید را بررسی کنید.');
             }
-
-            $settingsStmt = $pdo->prepare('SELECT setting_value_json FROM site_settings WHERE setting_key=:key LIMIT 1');
-            $settingsStmt->execute([':key' => 'site_settings']);
-            $siteSettings = json_decode((string)($settingsStmt->fetchColumn() ?: '{}'), true);
-            if (!is_array($siteSettings)) $siteSettings = [];
+            $expectedDiscount = max(0,(int)($data['expectedDiscount'] ?? 0));
+            if ($expectedDiscount !== $discountTotal) {
+                throw new DomainException('مبلغ تخفیف پس از اعتبارسنجی سرور تغییر کرده است. سبد خرید را تازه‌سازی و دوباره بررسی کنید.');
+            }
             $shippingCost = max(0, (int)($siteSettings['shippingCost'] ?? 145000));
             $freeThreshold = max(0, (int)($siteSettings['freeShippingThreshold'] ?? 3500000));
-            $shipping = $shippingMethod === 'courier' ? $shippingCost + 75000 : ($subtotal >= $freeThreshold ? 0 : $shippingCost);
-            $total = $subtotal + $shipping;
+            $shipping = $shippingMethod === 'courier' ? $shippingCost + 75000 : ($finalSubtotal >= $freeThreshold ? 0 : $shippingCost);
+            $total = $finalSubtotal + $shipping;
             if ($total < 1 || $total > 9000000000000) throw new DomainException('مبلغ نهایی سفارش معتبر نیست.');
 
             $orderPublicId = 'DNV-' . strtoupper(bin2hex(random_bytes(5)));
-            $insertOrder = $pdo->prepare("INSERT INTO orders (public_id,user_id,customer_name,customer_email,customer_phone,province,city,address,postal_code,customer_note,items_count,subtotal_toman,discount_toman,shipping_toman,total_toman,shipping_method,payment_method,status,status_label,payment_status) VALUES (:public,:user,:name,:email,:phone,:province,:city,:address,:postal,:note,:count,:subtotal,0,:shipping,:total,:shippingMethod,:paymentMethod,'pending_payment','در انتظار پرداخت','unpaid')");
+            $insertOrder = $pdo->prepare("INSERT INTO orders (public_id,user_id,customer_name,customer_email,customer_phone,province,city,address,postal_code,customer_note,items_count,subtotal_toman,discount_toman,shipping_toman,total_toman,shipping_method,payment_method,status,status_label,applied_discounts_json,payment_status) VALUES (:public,:user,:name,:email,:phone,:province,:city,:address,:postal,:note,:count,:subtotal,:discount,:shipping,:total,:shippingMethod,:paymentMethod,'pending_payment','در انتظار پرداخت',:applied,'unpaid')");
             $insertOrder->execute([
                 ':public' => $orderPublicId, ':user' => $sessionUser ? (int)$sessionUser['id'] : null,
                 ':name' => $name, ':email' => $email !== '' ? $email : null, ':phone' => $phone,
                 ':province' => $province, ':city' => $city, ':address' => $address, ':postal' => $postal,
-                ':note' => $note !== '' ? $note : null, ':count' => $quantityTotal, ':subtotal' => $subtotal,
+                ':note' => $note !== '' ? $note : null, ':count' => $quantityTotal, ':subtotal' => $subtotal, ':discount' => $discountTotal,
                 ':shipping' => $shipping, ':total' => $total, ':shippingMethod' => $shippingMethod, ':paymentMethod' => $paymentMethod,
+                ':applied' => json_encode(array_map(static function($d){ unset($d['campaignDbId'],$d['couponDbId']); return $d; },$appliedDiscounts),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
             ]);
             $orderInternalId = (int)$pdo->lastInsertId();
-            $insertItem = $pdo->prepare('INSERT INTO order_items (order_id,product_id,product_public_id,sku_snapshot,title_snapshot,variant_key_snapshot,color_snapshot,size_snapshot,custom_text_snapshot,unit_price_toman,quantity,line_discount_toman,line_total_toman) VALUES (:order,:product,:public,:sku,:title,:variant,:color,:size,:custom,:price,:qty,0,:lineTotal)');
+            $insertItem = $pdo->prepare('INSERT INTO order_items (order_id,product_id,product_public_id,sku_snapshot,title_snapshot,variant_key_snapshot,color_snapshot,size_snapshot,custom_text_snapshot,unit_price_toman,quantity,line_discount_toman,line_total_toman) VALUES (:order,:product,:public,:sku,:title,:variant,:color,:size,:custom,:price,:qty,:lineDiscount,:lineTotal)');
             foreach ($lines as $line) {
                 $product = $line['product'];
                 $insertItem->execute([
                     ':order' => $orderInternalId, ':product' => (int)$product['id'], ':public' => $product['public_id'],
                     ':sku' => $product['sku'], ':title' => $product['title'], ':variant' => $line['variantKey'],
                     ':color' => $line['color'], ':size' => $line['size'], ':custom' => $line['customText'] !== '' ? $line['customText'] : null,
-                    ':price' => $line['unitPrice'], ':qty' => $line['qty'], ':lineTotal' => $line['lineTotal'],
+                    ':price' => $line['unitPrice'], ':qty' => $line['qty'], ':lineDiscount' => $line['lineDiscount'], ':lineTotal' => $line['finalLineTotal'],
                 ]);
+                foreach ($appliedDiscounts as $discountRow) {
+                    $redemptionInsert = $pdo->prepare('INSERT INTO discount_redemptions (campaign_id,coupon_id,order_id,user_id,customer_phone,discount_toman) VALUES (:campaign,:coupon,:order,:user,:phone,:amount)');
+                    $redemptionInsert->execute([
+                        ':campaign'=>(int)$discountRow['campaignDbId'], ':coupon'=>$discountRow['couponDbId'],
+                        ':order'=>$orderInternalId, ':user'=>$sessionUser ? (int)$sessionUser['id'] : null,
+                        ':phone'=>$phone, ':amount'=>(int)$discountRow['amount'],
+                    ]);
+                    $campaignUpdate = $pdo->prepare('UPDATE discount_campaigns SET used_count=used_count+1,orders_count=orders_count+1,total_discount_granted_toman=total_discount_granted_toman+:discount,revenue_generated_toman=revenue_generated_toman+:revenue WHERE id=:id');
+                    $campaignUpdate->execute([':discount'=>(int)$discountRow['amount'],':revenue'=>$total,':id'=>(int)$discountRow['campaignDbId']]);
+                    if ($discountRow['couponDbId']) {
+                        $couponUpdate = $pdo->prepare('UPDATE discount_coupons SET used_count=used_count+1 WHERE id=:id');
+                        $couponUpdate->execute([':id'=>(int)$discountRow['couponDbId']]);
+                    }
+                }
                 if ($line['variant']) {
                     if ($line['variant']['stock_quantity'] !== null) {
                         $stockUpdate = $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:minimum');
@@ -473,7 +658,7 @@ try {
             $pdo->commit();
             api_ok([
                 'orderId' => $orderPublicId, 'status' => 'pending_payment', 'paymentStatus' => 'unpaid',
-                'subtotal' => $subtotal, 'discount' => 0, 'shipping' => $shipping, 'total' => $total,
+                'subtotal' => $subtotal, 'discount' => $discountTotal, 'appliedDiscounts' => array_map(static function($d){ unset($d['campaignDbId'],$d['couponDbId']); return $d; },$appliedDiscounts), 'shipping' => $shipping, 'total' => $total,
                 'itemsCount' => $quantityTotal, 'paymentReady' => false,
                 'message' => 'سفارش ثبت شد؛ درگاه پرداخت هنوز پیکربندی نشده است و هیچ پرداختی انجام نشده است.',
             ], 201);
