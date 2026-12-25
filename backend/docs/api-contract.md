@@ -128,7 +128,7 @@ The current frontend is a static/Vite-built site with a central localStorage rep
 - `GET /auth/csrf`: creates/returns a session CSRF token for guest checkout.
 - `POST /orders`: validates recipient, delivery, payment method, product publication/availability, current database price, variant price and stock inside a transaction; writes order and immutable item snapshots; decrements stock atomically.
 - New orders are always `pending_payment` / `unpaid`. No payment transaction is marked verified and no payment success is simulated.
-- The current endpoint deliberately rejects local-only coupon/discount claims until campaign rules are persisted in MySQL and evaluated server-side. It also compares the displayed subtotal with the authoritative database subtotal to prevent silently charging a different amount.
+- Campaign and coupon rules are evaluated from MySQL inside the order transaction. Usage caps, customer limits, first-purchase eligibility, date windows, product/category scope, stacking settings and coupon activity are checked server-side; redemptions and counters are written once per order. The endpoint compares both displayed subtotal and discount with server calculations to prevent silently charging a different amount.
 - Gateway integration remains disabled until merchant credentials and provider configuration are supplied.
 
 
