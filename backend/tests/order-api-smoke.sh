@@ -59,6 +59,13 @@ mysql --host=127.0.0.1 --user=root denavand_test -e "INSERT INTO users (public_i
 
 curl -fsS -b /tmp/denavand-cookies -c /tmp/denavand-cookies -H "Content-Type: application/json" -d '{"identifier":"ci-admin","password":"CI-Test-Admin-Password-Only"}' http://127.0.0.1:8080/api/auth/login >/tmp/admin-login.json
 ADMIN_CSRF=$(jq -r '.data.csrfToken' /tmp/admin-login.json)
+ORDER_ID=$(jq -r '.data.orderId' /tmp/order.json)
+mysql --host=127.0.0.1 --user=root denavand_test -e "UPDATE orders SET inventory_reserved_until=DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE public_id='$ORDER_ID'"
+curl -fsS -b /tmp/denavand-cookies http://127.0.0.1:8080/api/admin/orders >/tmp/admin-orders.json
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT stock_quantity FROM products WHERE public_id="test-product"')" = "5"
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT status FROM orders WHERE public_id="'$ORDER_ID'"')" = "cancelled"
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM orders WHERE public_id="'$ORDER_ID'" AND inventory_released_at IS NOT NULL')" = "1"
+
 printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf5kAAAAASUVORK5CYII=' | base64 -d >/tmp/denavand-pixel.png
 MEDIA_STATUS=$(curl -sS -o /tmp/media-upload.json -w '%{http_code}' -b /tmp/denavand-cookies -H "X-CSRF-Token: $ADMIN_CSRF" -F "file=@/tmp/denavand-pixel.png;type=image/png" -F "altText=CI media upload" http://127.0.0.1:8080/api/admin/media/upload)
 test "$MEDIA_STATUS" = "201"
