@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   public_id CHAR(36) NOT NULL,
   role ENUM('customer','admin') NOT NULL DEFAULT 'customer',
+  username VARCHAR(64) NULL,
   full_name VARCHAR(190) NOT NULL,
   email VARCHAR(190) NULL,
   phone VARCHAR(32) NULL,
@@ -22,9 +23,34 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_public_id (public_id),
+  UNIQUE KEY uq_users_username (username),
   UNIQUE KEY uq_users_email (email),
   UNIQUE KEY uq_users_phone (phone),
   KEY idx_users_role_active (role,is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_password_reset_token_hash (token_hash),
+  KEY idx_password_reset_user_expiry (user_id,expires_at),
+  CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS auth_login_attempts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  identifier_hash CHAR(64) NOT NULL,
+  ip_hash CHAR(64) NOT NULL,
+  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  was_successful TINYINT(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_login_attempts_identifier_time (identifier_hash,attempted_at),
+  KEY idx_login_attempts_ip_time (ip_hash,attempted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS user_addresses (
@@ -53,6 +79,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name VARCHAR(190) NOT NULL,
   description TEXT NULL,
   image_path TEXT NULL,
+  art_preset VARCHAR(120) NULL,
   layout_class VARCHAR(80) NULL,
   sort_order INT NOT NULL DEFAULT 0,
   filter_attributes_json JSON NULL,
@@ -85,6 +112,8 @@ CREATE TABLE IF NOT EXISTS products (
   is_new TINYINT(1) NOT NULL DEFAULT 0,
   is_best_seller TINYINT(1) NOT NULL DEFAULT 0,
   is_customizable TINYINT(1) NOT NULL DEFAULT 0,
+  ready_to_ship TINYINT(1) NOT NULL DEFAULT 0,
+  shipping_days SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   dimensions VARCHAR(255) NULL,
   weight_label VARCHAR(100) NULL,
   shipping_note TEXT NULL,
