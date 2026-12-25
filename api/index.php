@@ -489,13 +489,73 @@ try {
                 foreach (['qty','price','discount'] as $field) $item[$field] = (int)$item[$field];
             }
             unset($item);
+            $order['statusCode'] = (string)$order['status'];
+            $order['statusLabel'] = $order['statusLabel'] ?: match ($order['status']) {
+                'pending_payment' => 'در انتظار پرداخت',
+                'processing' => 'در حال آماده‌سازی',
+                'shipped' => 'ارسال شده',
+                'delivered', 'completed' => 'تحویل شده',
+                'cancelled' => 'لغو شده',
+                default => (string)$order['status'],
+            };
             $order['statusKey'] = in_array($order['status'], ['completed','delivered'], true)
                 ? 'success' : (in_array($order['status'], ['cancelled','refunded'], true) ? 'danger' : 'warning');
-            $order['status'] = $order['statusLabel'] ?: $order['status'];
-            unset($order['statusLabel']);
+            $order['status'] = $order['statusLabel'];
         }
         unset($order);
         api_ok($orders, 200, ['page' => $page, 'limit' => $limit, 'total' => $totalRows, 'pages' => (int)ceil($totalRows / $limit)]);
+    }
+
+    if (preg_match('#^/admin/orders/([A-Za-z0-9-]+)$#', $path, $orderMatch) && $method === 'PATCH') {
+        $admin = require_auth('admin');
+        require_csrf();
+        $data = json_body();
+        $nextStatus = trim((string)($data['status'] ?? ''));
+        $allowedStatuses = ['pending_payment','processing','shipped','delivered','cancelled'];
+        if (!in_array($nextStatus, $allowedStatuses, true)) {
+            api_error(422, 'INVALID_ORDER_STATUS', 'وضعیت انتخاب‌شده معتبر نیست.', ['status' => 'وضعیت نامعتبر است.']);
+        }
+
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $find = $pdo->prepare('SELECT id, public_id, status, status_label, payment_status FROM orders WHERE public_id=:id LIMIT 1 FOR UPDATE');
+            $find->execute([':id' => $orderMatch[1]]);
+            $order = $find->fetch();
+            if (!$order) {
+                $pdo->rollBack();
+                api_error(404, 'ORDER_NOT_FOUND', 'سفارش موردنظر پیدا نشد.');
+            }
+            if (in_array($nextStatus, ['processing','shipped','delivered'], true) && $order['payment_status'] !== 'paid') {
+                $pdo->rollBack();
+                api_error(409, 'PAYMENT_NOT_CONFIRMED', 'تا زمانی که پرداخت سفارش تأیید نشده باشد، نمی‌توان آن را وارد مرحله آماده‌سازی یا ارسال کرد.');
+            }
+            $labels = [
+                'pending_payment' => 'در انتظار پرداخت',
+                'processing' => 'در حال آماده‌سازی',
+                'shipped' => 'ارسال شده',
+                'delivered' => 'تحویل شده',
+                'cancelled' => 'لغو شده',
+            ];
+            $before = ['status' => $order['status'], 'statusLabel' => $order['status_label'], 'paymentStatus' => $order['payment_status']];
+            $update = $pdo->prepare('UPDATE orders SET status=:status, status_label=:label WHERE id=:id');
+            $update->execute([':status' => $nextStatus, ':label' => $labels[$nextStatus], ':id' => (int)$order['id']]);
+            $after = ['status' => $nextStatus, 'statusLabel' => $labels[$nextStatus], 'paymentStatus' => $order['payment_status']];
+            $audit = $pdo->prepare('INSERT INTO admin_audit_logs (admin_user_id,action,entity_type,entity_public_id,before_json,after_json,ip_address,user_agent) VALUES (:admin,:action,:type,:entity,:before,:after,:ip,:agent)');
+            $audit->execute([
+                ':admin' => (int)$admin['id'], ':action' => 'order.status.updated', ':type' => 'order',
+                ':entity' => $order['public_id'],
+                ':before' => json_encode($before, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':after' => json_encode($after, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ':ip' => substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+                ':agent' => substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
+            ]);
+            $pdo->commit();
+            api_ok(['orderId' => $order['public_id'], 'status' => $nextStatus, 'statusLabel' => $labels[$nextStatus], 'paymentStatus' => $order['payment_status']]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
     }
 
     if ($path === '/admin/customers' && $method === 'GET') {
@@ -515,7 +575,7 @@ try {
         $totalRows = (int)$count->fetchColumn();
         $stmt = db()->prepare(
             'SELECT u.public_id AS id, u.full_name AS name, u.email, u.phone, u.is_active AS isActive,
-                    u.created_at AS createdAt, COUNT(DISTINCT o.id) AS ordersCount,
+                    u.created_at AS createdAt,\n                    (SELECT ua.city FROM user_addresses ua WHERE ua.user_id=u.id ORDER BY ua.is_default DESC, ua.updated_at DESC, ua.id DESC LIMIT 1) AS city,\n                    COUNT(DISTINCT o.id) AS ordersCount,
                     COALESCE(SUM(CASE WHEN o.payment_status = "paid" THEN o.total_toman ELSE 0 END),0) AS paidTotal
              FROM users u LEFT JOIN orders o ON o.user_id = u.id' . $where . '
              GROUP BY u.id ORDER BY u.created_at DESC LIMIT :limit OFFSET :offset'
