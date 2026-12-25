@@ -655,6 +655,17 @@ try {
         }
     }
 
+    if ($path === '/site-config' && $method === 'GET') {
+        $keys = ['site_settings','discount_settings','homepage_config','theme_config','seo_settings','seo_pages','seo_redirects','trust_modal','customize_button'];
+        $stmt = db()->prepare('SELECT setting_key, setting_value_json FROM site_settings WHERE setting_key IN (' . implode(',', array_fill(0, count($keys), '?')) . ')');
+        $stmt->execute($keys);
+        $config = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $config[$row['setting_key']] = json_decode((string)$row['setting_value_json'], true);
+        }
+        api_ok($config);
+    }
+
     if ($path === '/health' && $method === 'GET') {
         api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
     }
