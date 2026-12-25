@@ -671,6 +671,39 @@ try {
         }
     }
 
+    if (preg_match('#^/admin/products/([A-Za-z0-9_-]+)/inventory$#', $path, $inventoryMatch) && $method === 'PATCH') {
+        $admin = require_auth('admin');
+        require_csrf();
+        $data = json_body();
+        if (!isset($data['stock']) || !is_numeric($data['stock'])) api_error(422, 'INVALID_STOCK', 'موجودی باید عدد معتبر باشد.');
+        $stock = (int)$data['stock'];
+        if ($stock < 0 || $stock > 1000000) api_error(422, 'INVALID_STOCK', 'موجودی باید بین صفر تا یک میلیون باشد.');
+        $available = array_key_exists('available',$data) ? (bool)$data['available'] : $stock > 0;
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $find = $pdo->prepare('SELECT id,stock_quantity,is_available FROM products WHERE public_id=:id LIMIT 1 FOR UPDATE');
+            $find->execute([':id'=>$inventoryMatch[1]]);
+            $product = $find->fetch();
+            if (!$product) { $pdo->rollBack(); api_error(404,'PRODUCT_NOT_FOUND','محصول پیدا نشد. ابتدا کاتالوگ را همگام‌سازی کنید.'); }
+            $update = $pdo->prepare('UPDATE products SET stock_quantity=:stock,is_available=:available WHERE id=:id');
+            $update->execute([':stock'=>$stock,':available'=>$available?1:0,':id'=>(int)$product['id']]);
+            $audit = $pdo->prepare("INSERT INTO admin_audit_logs (admin_user_id,action,entity_type,entity_public_id,before_json,after_json,ip_address,user_agent) VALUES (:admin,'product.inventory.updated','product',:entity,:before,:after,:ip,:agent)");
+            $audit->execute([
+                ':admin'=>(int)$admin['id'],':entity'=>$inventoryMatch[1],
+                ':before'=>json_encode(['stock'=>(int)$product['stock_quantity'],'available'=>(bool)$product['is_available']]),
+                ':after'=>json_encode(['stock'=>$stock,'available'=>$available]),
+                ':ip'=>substr((string)($_SERVER['REMOTE_ADDR']??''),0,45),
+                ':agent'=>substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,500),
+            ]);
+            $pdo->commit();
+            api_ok(['productId'=>$inventoryMatch[1],'stock'=>$stock,'available'=>$available]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
     if ($path === '/admin/catalog/sync' && $method === 'POST') {
         $admin = require_auth('admin');
         require_csrf();
@@ -707,7 +740,7 @@ try {
                 }
             }
 
-            $productUpsert = $pdo->prepare("INSERT INTO products (public_id,category_id,sku,slug,title,description,product_type,material_code,material_label,price_toman,old_price_toman,stock_quantity,is_available,is_featured,is_new,is_best_seller,is_customizable,ready_to_ship,shipping_days,dimensions,weight_label,shipping_note,lead_time_json,image_path,art_preset,masonry_ratio,collections_json,colors_json,sizes_json,size_prices_json,extra_attributes_json,status,sort_order) VALUES (:public,:category,:sku,:slug,:title,:description,:type,:material,:materialLabel,:price,:oldPrice,:stock,:available,:featured,:isNew,:best,:customizable,:ready,:days,:dimensions,:weight,:shippingNote,:lead,:image,:preset,:ratio,:collections,:colors,:sizes,:sizePrices,:extra,:status,:sort) ON DUPLICATE KEY UPDATE category_id=VALUES(category_id),sku=VALUES(sku),slug=VALUES(slug),title=VALUES(title),description=VALUES(description),product_type=VALUES(product_type),material_code=VALUES(material_code),material_label=VALUES(material_label),price_toman=VALUES(price_toman),old_price_toman=VALUES(old_price_toman),stock_quantity=VALUES(stock_quantity),is_available=VALUES(is_available),is_featured=VALUES(is_featured),is_new=VALUES(is_new),is_best_seller=VALUES(is_best_seller),is_customizable=VALUES(is_customizable),ready_to_ship=VALUES(ready_to_ship),shipping_days=VALUES(shipping_days),dimensions=VALUES(dimensions),weight_label=VALUES(weight_label),shipping_note=VALUES(shipping_note),lead_time_json=VALUES(lead_time_json),image_path=VALUES(image_path),art_preset=VALUES(art_preset),masonry_ratio=VALUES(masonry_ratio),collections_json=VALUES(collections_json),colors_json=VALUES(colors_json),sizes_json=VALUES(sizes_json),size_prices_json=VALUES(size_prices_json),extra_attributes_json=VALUES(extra_attributes_json),status=VALUES(status),sort_order=VALUES(sort_order)");
+            $productUpsert = $pdo->prepare("INSERT INTO products (public_id,category_id,sku,slug,title,description,product_type,material_code,material_label,price_toman,old_price_toman,stock_quantity,is_available,is_featured,is_new,is_best_seller,is_customizable,ready_to_ship,shipping_days,dimensions,weight_label,shipping_note,lead_time_json,image_path,art_preset,masonry_ratio,collections_json,colors_json,sizes_json,size_prices_json,extra_attributes_json,status,sort_order) VALUES (:public,:category,:sku,:slug,:title,:description,:type,:material,:materialLabel,:price,:oldPrice,:stock,:available,:featured,:isNew,:best,:customizable,:ready,:days,:dimensions,:weight,:shippingNote,:lead,:image,:preset,:ratio,:collections,:colors,:sizes,:sizePrices,:extra,:status,:sort) ON DUPLICATE KEY UPDATE category_id=VALUES(category_id),sku=VALUES(sku),slug=VALUES(slug),title=VALUES(title),description=VALUES(description),product_type=VALUES(product_type),material_code=VALUES(material_code),material_label=VALUES(material_label),price_toman=VALUES(price_toman),old_price_toman=VALUES(old_price_toman),is_featured=VALUES(is_featured),is_new=VALUES(is_new),is_best_seller=VALUES(is_best_seller),is_customizable=VALUES(is_customizable),ready_to_ship=VALUES(ready_to_ship),shipping_days=VALUES(shipping_days),dimensions=VALUES(dimensions),weight_label=VALUES(weight_label),shipping_note=VALUES(shipping_note),lead_time_json=VALUES(lead_time_json),image_path=VALUES(image_path),art_preset=VALUES(art_preset),masonry_ratio=VALUES(masonry_ratio),collections_json=VALUES(collections_json),colors_json=VALUES(colors_json),sizes_json=VALUES(sizes_json),size_prices_json=VALUES(size_prices_json),extra_attributes_json=VALUES(extra_attributes_json),status=VALUES(status),sort_order=VALUES(sort_order)");
             $categoryLookup = $pdo->prepare('SELECT id FROM categories WHERE public_id=:id LIMIT 1');
             $mediaDelete = $pdo->prepare('DELETE FROM product_media WHERE product_id=(SELECT id FROM products WHERE public_id=:id)');
             $mediaInsert = $pdo->prepare('INSERT INTO product_media (product_id,media_type,file_path,art_preset,alt_text,sort_order,metadata_json) SELECT id,:type,:path,:preset,:alt,:sort,:meta FROM products WHERE public_id=:id');
