@@ -15,6 +15,7 @@ export class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  const { includeMeta = false, ...fetchOptions } = options;
   const headers = new Headers(options.headers || {});
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   if (csrfToken && !['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())) {
@@ -24,7 +25,7 @@ async function request(path, options = {}) {
   let response;
   try {
     response = await fetch('/api' + path, {
-      ...options,
+      ...fetchOptions,
       headers,
       credentials: 'same-origin',
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -48,7 +49,7 @@ async function request(path, options = {}) {
   if (payload.data && typeof payload.data.csrfToken === 'string') {
     csrfToken = payload.data.csrfToken;
   }
-  return options.includeMeta ? { data: payload.data, meta: payload.meta || {} } : payload.data;
+  return includeMeta ? { data: payload.data, meta: payload.meta || {} } : payload.data;
 }
 
 export const Api = {
