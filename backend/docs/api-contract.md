@@ -122,3 +122,11 @@ The current dashboard contains more than these initial resource groups. Before w
 ## Implementation boundary
 
 The current frontend is a static/Vite-built site with a central localStorage repository. The first integration should preserve current page markup and feature behavior while replacing repository calls with API-backed methods. Do not rewrite the frontend framework or redesign pages as part of this backend foundation.
+
+
+## Order creation and guest CSRF
+- `GET /auth/csrf`: creates/returns a session CSRF token for guest checkout.
+- `POST /orders`: validates recipient, delivery, payment method, product publication/availability, current database price, variant price and stock inside a transaction; writes order and immutable item snapshots; decrements stock atomically.
+- New orders are always `pending_payment` / `unpaid`. No payment transaction is marked verified and no payment success is simulated.
+- The current endpoint deliberately rejects local-only coupon/discount claims until campaign rules are persisted in MySQL and evaluated server-side. It also compares the displayed subtotal with the authoritative database subtotal to prevent silently charging a different amount.
+- Gateway integration remains disabled until merchant credentials and provider configuration are supplied.
