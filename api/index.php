@@ -67,6 +67,25 @@ function product_payload(array $row): array
         'gallery' => [], 'artPreset' => $row['art_preset'], 'seo' => null,
     ];
 }
+function attach_product_details(array $product, int $internalId): array
+{
+    $media = db()->prepare("SELECT media_type, file_path, art_preset, alt_text, sort_order, metadata_json FROM product_media WHERE product_id=:id ORDER BY sort_order ASC, id ASC");
+    $media->execute([':id' => $internalId]);
+    $gallery = [];
+    foreach ($media->fetchAll() as $item) {
+        $entry = ['type' => $item['media_type'], 'alt' => $item['alt_text']];
+        if ($item['file_path'] !== null) $entry['src'] = $item['file_path'];
+        if ($item['art_preset'] !== null) $entry['preset'] = $item['art_preset'];
+        if (!empty($item['metadata_json'])) $entry['metadata'] = json_decode((string)$item['metadata_json'], true);
+        $gallery[] = $entry;
+    }
+    $product['gallery'] = $gallery;
+    $seo = db()->prepare("SELECT seo_title AS seoTitle, meta_description AS metaDescription, slug, focus_keyword AS focusKeyword, keywords_text AS keywords, canonical_url AS canonicalUrl, robots_index AS robotsIndex, robots_follow AS robotsFollow, og_title AS ogTitle, og_description AS ogDescription, og_image AS ogImage FROM seo_metadata WHERE entity_type='product' AND entity_public_id=:id AND is_published=1 LIMIT 1");
+    $seo->execute([':id' => $product['id']]);
+    $product['seo'] = $seo->fetch() ?: null;
+    return $product;
+}
+
 function json_body(): array
 {
     $data = json_decode(file_get_contents('php://input') ?: '', true);
@@ -109,6 +128,14 @@ try {
         $stmt->execute();
         api_ok(array_map('product_payload', $stmt->fetchAll()), 200, ['page' => $page, 'limit' => $limit]);
     }
+    if (preg_match('#^/products/([a-zA-Z0-9_-]+)$#', $path, $matches) && $method === 'GET') {
+        $stmt = db()->prepare("SELECT p.*, c.public_id AS category_public_id FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.status='published' AND (p.public_id=:id OR p.slug=:slug) LIMIT 1");
+        $stmt->execute([':id' => $matches[1], ':slug' => $matches[1]]);
+        $row = $stmt->fetch();
+        if (!$row) api_error(404, 'PRODUCT_NOT_FOUND', 'محصول موردنظر پیدا نشد.');
+        api_ok(attach_product_details(product_payload($row), (int)$row['id']));
+    }
+
     if ($path === '/categories' && $method === 'GET') {
         $stmt = db()->query("SELECT c.public_id AS id, p.public_id AS parentId, c.slug, c.name, c.description, c.image_path AS image, c.art_preset AS artPreset, c.layout_class AS layoutClass, c.sort_order AS category_order, c.filter_attributes_json AS filterAttributes FROM categories c LEFT JOIN categories p ON p.id=c.parent_id WHERE c.is_active=1 ORDER BY c.sort_order ASC, c.name ASC");
         $items = $stmt->fetchAll();
@@ -120,6 +147,17 @@ try {
         unset($item);
         api_ok($items);
     }
+    if (preg_match('#^/categories/([a-zA-Z0-9_-]+)$#', $path, $matches) && $method === 'GET') {
+        $stmt = db()->prepare("SELECT public_id AS id, slug, name, description, image_path AS image, art_preset AS artPreset, layout_class AS layoutClass, sort_order, filter_attributes_json AS filterAttributes FROM categories WHERE is_active=1 AND (public_id=:id OR slug=:slug) LIMIT 1");
+        $stmt->execute([':id' => $matches[1], ':slug' => $matches[1]]);
+        $category = $stmt->fetch();
+        if (!$category) api_error(404, 'CATEGORY_NOT_FOUND', 'دسته‌بندی موردنظر پیدا نشد.');
+        $category['order'] = (int)$category['sort_order'];
+        unset($category['sort_order']);
+        $category['filterAttributes'] = $category['filterAttributes'] ? json_decode((string)$category['filterAttributes'], true) : [];
+        api_ok($category);
+    }
+
     if ($path === '/journal' && $method === 'GET') {
         $stmt = db()->query("SELECT public_id AS id, slug, title, category, excerpt, content_json, image_path AS image, date_label AS date, read_time_label AS readTime FROM journal_articles WHERE status='published' ORDER BY sort_order ASC, created_at DESC");
         $items = $stmt->fetchAll();
@@ -130,6 +168,16 @@ try {
         unset($item);
         api_ok($items);
     }
+    if (preg_match('#^/journal/([a-zA-Z0-9_-]+)$#', $path, $matches) && $method === 'GET') {
+        $stmt = db()->prepare("SELECT public_id AS id, slug, title, category, excerpt, content_json, image_path AS image, date_label AS date, read_time_label AS readTime FROM journal_articles WHERE slug=:slug AND status='published' LIMIT 1");
+        $stmt->execute([':slug' => $matches[1]]);
+        $article = $stmt->fetch();
+        if (!$article) api_error(404, 'ARTICLE_NOT_FOUND', 'مقاله موردنظر پیدا نشد.');
+        $article['content'] = $article['content_json'] ? json_decode((string)$article['content_json'], true) : [];
+        unset($article['content_json']);
+        api_ok($article);
+    }
+
     if (preg_match('#^/pages/([a-zA-Z0-9_-]+)$#', $path, $matches) && $method === 'GET') {
         $stmt = db()->prepare("SELECT public_id AS id, slug, title, content_json, template_key FROM site_pages WHERE slug=:slug AND status='published' LIMIT 1");
         $stmt->execute([':slug' => $matches[1]]);
