@@ -704,6 +704,35 @@ try {
         }
     }
 
+    if ($path === '/admin/custom-requests' && $method === 'GET') {
+        require_auth('admin');
+        $stmt = db()->query("SELECT cr.public_id AS id,cr.customer_name AS customerName,cr.customer_phone AS customerPhone,cr.customer_email AS customerEmail,cr.status,cr.created_at AS createdAt,p.title AS productTitle,cr.request_payload_json FROM custom_requests cr LEFT JOIN products p ON p.public_id=cr.product_public_id ORDER BY cr.created_at DESC LIMIT 300");
+        $requests = $stmt->fetchAll();
+        foreach ($requests as &$request) {
+            $payload = json_decode((string)$request['request_payload_json'],true) ?: [];
+            $request['code'] = $request['id'];
+            $request['details'] = (string)($payload['details'] ?? '');
+            $request['note'] = (string)($payload['note'] ?? '');
+            $request['quantity'] = (int)($payload['quantity'] ?? 0);
+            $request['productTitle'] = $request['productTitle'] ?: (string)($payload['productTitle'] ?? 'درخواست عمومی');
+            $request['customerName'] = $request['customerName'] ?: 'مشتری مهمان';
+            $request['date'] = (string)$request['createdAt'];
+            unset($request['request_payload_json'],$request['createdAt']);
+        }
+        unset($request);
+        api_ok($requests);
+    }
+    if (preg_match('#^/admin/custom-requests/([A-Za-z0-9_-]+)$#',$path,$customRequestMatch) && $method === 'DELETE') {
+        $admin = require_auth('admin');
+        require_csrf();
+        $delete = db()->prepare('DELETE FROM custom_requests WHERE public_id=:id');
+        $delete->execute([':id'=>$customRequestMatch[1]]);
+        if ($delete->rowCount()<1) api_error(404,'CUSTOM_REQUEST_NOT_FOUND','درخواست پیدا نشد.');
+        $audit = db()->prepare("INSERT INTO admin_audit_logs (admin_user_id,action,entity_type,entity_public_id,ip_address,user_agent) VALUES (:admin,'custom_request.deleted','custom_request',:entity,:ip,:agent)");
+        $audit->execute([':admin'=>(int)$admin['id'],':entity'=>$customRequestMatch[1],':ip'=>substr((string)($_SERVER['REMOTE_ADDR']??''),0,45),':agent'=>substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,500)]);
+        api_ok(['deleted'=>true]);
+    }
+
     if ($path === '/admin/catalog/sync' && $method === 'POST') {
         $admin = require_auth('admin');
         require_csrf();
