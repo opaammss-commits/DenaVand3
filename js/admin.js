@@ -1836,9 +1836,10 @@ function renderSettingsSection(el) {
   });
 }
 
-function renderCustomizeBtnSection(el) {
+async function renderCustomizeBtnSection(el) {
   let cfg = Store.getCustomizeBtnConfig();
-  const requests = Store.getCustomRequests();
+  let requests = Store.getCustomRequests();
+  try { requests = await Api.get('/admin/custom-requests'); } catch (error) { showToast(error.message || 'درخواست‌های سرور دریافت نشدند.', 'error'); }
 
   const colorFields = [
     { key: 'color1', label: 'رنگ اول سایه نوری' },
@@ -2037,10 +2038,17 @@ function renderCustomizeBtnSection(el) {
   });
 
   el.querySelectorAll('[data-del-creq]').forEach((b) => {
-    b.addEventListener('click', () => {
-      Store.deleteCustomRequest(b.dataset.delCreq);
-      showToast('درخواست حذف شد.', 'info');
-      renderCustomizeBtnSection(el);
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        await Api.delete(`/admin/custom-requests/${encodeURIComponent(b.dataset.delCreq)}`);
+        Store.deleteCustomRequest(b.dataset.delCreq);
+        showToast('درخواست از پایگاه داده حذف شد.', 'info');
+        renderCustomizeBtnSection(el);
+      } catch (error) {
+        showToast(error.message || 'حذف درخواست انجام نشد.', 'error');
+        b.disabled = false;
+      }
     });
   });
 }
