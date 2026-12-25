@@ -67,6 +67,11 @@ test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_
 test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM discount_coupons WHERE code="CI10"')" = "1"
 
 echo "Catalog sync smoke test passed: admin authorization, product/category upsert, campaign and coupon persistence verified."
+INVENTORY_STATUS=$(curl -sS -o /tmp/inventory.json -w '%{http_code}' -X PATCH -b /tmp/denavand-cookies -H "Content-Type: application/json" -H "X-CSRF-Token: $ADMIN_CSRF" -d '{"stock":5,"available":true}' http://127.0.0.1:8080/api/admin/products/ci-product/inventory)
+test "$INVENTORY_STATUS" = "200"
+jq -e '.success == true and .data.stock == 5' /tmp/inventory.json >/dev/null
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT stock_quantity FROM products WHERE public_id="ci-product"')" = "5"
+
 COUPON_ORDER='{"items":[{"id":"ci-product","qty":1,"color":"استاندارد","size":"استاندارد","customText":""}],"customer":{"name":"آزمایش تخفیف","phone":"09123456789","email":"test@example.com","province":"تهران","city":"تهران","address":"خیابان آزمایش، پلاک ۱۰، واحد ۲","postalCode":"1234567890","note":""},"shippingMethod":"post","paymentMethod":"gateway-zarinpal","couponCodes":["CI10"],"expectedSubtotal":150000,"expectedDiscount":15000}'
 COUPON_STATUS=$(curl -sS -o /tmp/coupon-order.json -w '%{http_code}' -b /tmp/denavand-cookies -H "Content-Type: application/json" -H "X-CSRF-Token: $ADMIN_CSRF" -d "$COUPON_ORDER" http://127.0.0.1:8080/api/orders)
 test "$COUPON_STATUS" = "201"
