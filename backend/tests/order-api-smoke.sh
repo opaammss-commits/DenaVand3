@@ -51,3 +51,17 @@ test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_
 test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM order_items')" = "1"
 
 echo "Order API smoke test passed: tampered subtotal rejected, order persisted, stock decremented, payment remains unpaid."
+ADMIN_HASH=$(php -r 'echo password_hash("CI-Test-Admin-Password-Only", PASSWORD_DEFAULT);')
+mysql --host=127.0.0.1 --user=root denavand_test -e "INSERT INTO users (public_id,role,username,full_name,email,phone,password_hash,is_active) VALUES ('11111111-1111-4111-8111-111111111111','admin','ci-admin','CI Admin','ci-admin@example.com','09120000000','$ADMIN_HASH',1)"
+
+curl -fsS -b /tmp/denavand-cookies -c /tmp/denavand-cookies -H "Content-Type: application/json" -d '{"identifier":"ci-admin","password":"CI-Test-Admin-Password-Only"}' http://127.0.0.1:8080/api/auth/login >/tmp/admin-login.json
+ADMIN_CSRF=$(jq -r '.data.csrfToken' /tmp/admin-login.json)
+SYNC_PAYLOAD='{"categories":[{"id":"ci-category","slug":"ci-category","name":"CI Category","order":1,"active":true}],"products":[{"id":"ci-product","code":"CI-001","slug":"ci-product","title":"CI Product","category":"ci-category","price":150000,"stock":4,"available":true,"featured":false,"isNew":false,"bestSeller":false,"customizable":false,"readyToShip":true,"shippingDays":0,"colors":[],"sizes":[],"sizePrices":{},"collections":[],"gallery":[],"status":"published"}],"journal":[{"id":"ci-article","slug":"ci-article","title":"CI Article","content":[],"order":1}],"campaigns":[{"id":"ci-campaign","title":"CI Campaign","application":"coupon","type":"percent","value":10,"scope":"store","active":true,"stackable":false,"priority":10,"minOrderAmount":0,"minQuantity":1,"maxTotalUsage":10,"maxUsagePerCustomer":1,"coupons":[{"code":"CI10","active":true,"maxUsage":10,"usedCount":0}]}],"siteSettings":{"shippingCost":145000,"freeShippingThreshold":3500000},"discountSettings":{"allowStacking":false,"maxStackedDiscounts":2,"stackMode":"sequential","preventAlreadyDiscounted":true},"homepageConfig":{},"themeConfig":{},"seoSettings":{},"seoPages":{},"seoRedirects":[],"trustModal":{},"customizeButton":{}}'
+SYNC_STATUS=$(curl -sS -o /tmp/catalog-sync.json -w '%{http_code}' -b /tmp/denavand-cookies -H "Content-Type: application/json" -H "X-CSRF-Token: $ADMIN_CSRF" -d "$SYNC_PAYLOAD" http://127.0.0.1:8080/api/admin/catalog/sync)
+test "$SYNC_STATUS" = "200"
+jq -e '.success == true and .data.products == 1 and .data.categories == 1 and .data.campaigns == 1' /tmp/catalog-sync.json >/dev/null
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM products WHERE public_id="ci-product"')" = "1"
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM discount_coupons WHERE code="CI10"')" = "1"
+
+echo "Catalog sync smoke test passed: admin authorization, product/category upsert, campaign and coupon persistence verified."
+
