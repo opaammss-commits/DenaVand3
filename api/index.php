@@ -757,6 +757,43 @@ try {
         api_ok(['deleted'=>true]);
     }
 
+    if ($path === '/admin/contact-messages' && $method === 'GET') {
+        require_auth('admin');
+        $page = max(1,(int)($_GET['page'] ?? 1));
+        $limit = min(100,max(1,(int)($_GET['limit'] ?? 50)));
+        $offset = ($page-1)*$limit;
+        $total = (int)db()->query('SELECT COUNT(*) FROM contact_messages')->fetchColumn();
+        $stmt = db()->prepare('SELECT public_id AS id,sender_name AS senderName,sender_contact AS senderContact,subject,message,status,admin_note AS adminNote,created_at AS createdAt FROM contact_messages ORDER BY created_at DESC LIMIT :limit OFFSET :offset');
+        $stmt->bindValue(':limit',$limit,PDO::PARAM_INT);
+        $stmt->bindValue(':offset',$offset,PDO::PARAM_INT);
+        $stmt->execute();
+        api_ok($stmt->fetchAll(),200,['page'=>$page,'limit'=>$limit,'total'=>$total,'pages'=>(int)ceil($total/$limit)]);
+    }
+    if (preg_match('#^/admin/contact-messages/([A-Za-z0-9_-]+)$#',$path,$messageMatch) && $method === 'PATCH') {
+        $admin = require_auth('admin');
+        require_csrf();
+        $data = json_body();
+        $status = (string)($data['status'] ?? '');
+        $allowed = ['new','read','replied','archived','spam'];
+        if (!in_array($status,$allowed,true)) api_error(422,'INVALID_MESSAGE_STATUS','وضعیت پیام معتبر نیست.');
+        $note = trim((string)($data['adminNote'] ?? ''));
+        if (mb_strlen($note)>5000) api_error(422,'INVALID_ADMIN_NOTE','یادداشت مدیر بیش از حد طولانی است.');
+        $pdo = db();
+        $find = $pdo->prepare('SELECT status,admin_note FROM contact_messages WHERE public_id=:id LIMIT 1');
+        $find->execute([':id'=>$messageMatch[1]]);
+        $before = $find->fetch();
+        if (!$before) api_error(404,'MESSAGE_NOT_FOUND','پیام پیدا نشد.');
+        $update = $pdo->prepare('UPDATE contact_messages SET status=:status,admin_note=:note WHERE public_id=:id');
+        $update->execute([':status'=>$status,':note'=>$note!==''?$note:null,':id'=>$messageMatch[1]]);
+        $audit = $pdo->prepare("INSERT INTO admin_audit_logs (admin_user_id,action,entity_type,entity_public_id,before_json,after_json,ip_address,user_agent) VALUES (:admin,'contact_message.updated','contact_message',:entity,:before,:after,:ip,:agent)");
+        $audit->execute([
+            ':admin'=>(int)$admin['id'],':entity'=>$messageMatch[1],
+            ':before'=>json_encode($before,JSON_UNESCAPED_UNICODE),':after'=>json_encode(['status'=>$status,'adminNote'=>$note],JSON_UNESCAPED_UNICODE),
+            ':ip'=>substr((string)($_SERVER['REMOTE_ADDR']??''),0,45),':agent'=>substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,500),
+        ]);
+        api_ok(['id'=>$messageMatch[1],'status'=>$status,'adminNote'=>$note]);
+    }
+
     if ($path === '/admin/custom-requests' && $method === 'GET') {
         require_auth('admin');
         $stmt = db()->query("SELECT cr.public_id AS id,cr.customer_name AS customerName,cr.customer_phone AS customerPhone,cr.customer_email AS customerEmail,cr.status,cr.created_at AS createdAt,p.title AS productTitle,cr.request_payload_json FROM custom_requests cr LEFT JOIN products p ON p.public_id=cr.product_public_id ORDER BY cr.created_at DESC LIMIT 300");
