@@ -636,8 +636,8 @@ try {
                         if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
                     }
                 } else {
-                    $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
-                    $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$product['id']]);
+                    $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:minimum');
+                    $stockUpdate->execute([':qty' => $line['qty'], ':minimum' => $line['qty'], ':id' => (int)$product['id']]);
                     if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
                 }
             }
