@@ -66,4 +66,14 @@ test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_
 test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT COUNT(*) FROM discount_coupons WHERE code="CI10"')" = "1"
 
 echo "Catalog sync smoke test passed: admin authorization, product/category upsert, campaign and coupon persistence verified."
+COUPON_ORDER='{"items":[{"id":"ci-product","qty":1,"color":"استاندارد","size":"استاندارد","customText":""}],"customer":{"name":"آزمایش تخفیف","phone":"09123456789","email":"test@example.com","province":"تهران","city":"تهران","address":"خیابان آزمایش، پلاک ۱۰، واحد ۲","postalCode":"1234567890","note":""},"shippingMethod":"post","paymentMethod":"gateway-zarinpal","couponCodes":["CI10"],"expectedSubtotal":150000,"expectedDiscount":15000}'
+COUPON_STATUS=$(curl -sS -o /tmp/coupon-order.json -w '%{http_code}' -b /tmp/denavand-cookies -H "Content-Type: application/json" -H "X-CSRF-Token: $ADMIN_CSRF" -d "$COUPON_ORDER" http://127.0.0.1:8080/api/orders)
+test "$COUPON_STATUS" = "201"
+jq -e '.success == true and .data.discount == 15000 and .data.total == 280000 and .data.paymentStatus == "unpaid"' /tmp/coupon-order.json >/dev/null
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT used_count FROM discount_campaigns WHERE public_id="ci-campaign"')" = "1"
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT used_count FROM discount_coupons WHERE code="CI10"')" = "1"
+test "$(mysql --host=127.0.0.1 --user=root --batch --skip-column-names denavand_test -e 'SELECT line_discount_toman FROM order_items oi INNER JOIN orders o ON o.id=oi.order_id WHERE o.public_id=(SELECT public_id FROM orders ORDER BY id DESC LIMIT 1)')" = "15000"
+
+echo "Server discount smoke test passed: coupon validation, line allocation and one-time redemption counters verified."
+
 
