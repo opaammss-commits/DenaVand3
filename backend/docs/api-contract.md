@@ -146,3 +146,9 @@ The current frontend is a static/Vite-built site with a central localStorage rep
 
 ## Public discount catalog
 - `GET /discounts` returns active public campaign rules, currently active coupon codes, and discount display settings. Customer allowlists are intentionally not exposed; the order transaction independently validates customer eligibility and all usage limits against MySQL.
+
+
+## Inventory reservation lifecycle
+- New unpaid orders reserve available stock for 24 hours using server-side inventory reservation timestamps.
+- Expired unpaid reservations are released transactionally when the order list is opened or a new order is submitted. The same restoration runs when an administrator cancels an unpaid pending order.
+- Payment-confirmed orders are not auto-released. The gateway callback must mark payment only after provider verification.
