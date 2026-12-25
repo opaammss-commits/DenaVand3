@@ -1552,13 +1552,21 @@ function renderInventorySection(el) {
     </div>`;
 
   el.querySelectorAll('[data-inv-save]').forEach((btn) =>
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const id = btn.dataset.invSave;
       const val = Math.max(0, Number(el.querySelector(`[data-inv-input="${id}"]`).value) || 0);
-      const next = Store.getProducts().map((p) => (p.id === id ? { ...p, stock: val, available: val > 0 } : p));
-      Store.setProducts(next);
-      showToast('موجودی انبار به‌روزرسانی شد.', 'success');
-      renderInventorySection(el);
+      btn.disabled = true;
+      try {
+        await Api.patch(`/admin/products/${encodeURIComponent(id)}/inventory`, { stock: val, available: val > 0 });
+        const next = Store.getProducts().map((p) => (p.id === id ? { ...p, stock: val, available: val > 0 } : p));
+        Store.setProducts(next);
+        showToast('موجودی انبار در پایگاه داده به‌روزرسانی شد.', 'success');
+        renderInventorySection(el);
+      } catch (error) {
+        showToast(error.message || 'ذخیره موجودی انجام نشد. ابتدا کاتالوگ را همگام‌سازی کنید.', 'error');
+      } finally {
+        if (btn.isConnected) btn.disabled = false;
+      }
     })
   );
 }
