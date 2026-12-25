@@ -199,12 +199,15 @@ CREATE TABLE IF NOT EXISTS orders (
   status_label VARCHAR(120) NULL,
   applied_discounts_json JSON NULL,
   payment_status ENUM('unpaid','pending','paid','failed','refunded') NOT NULL DEFAULT 'unpaid',
+  inventory_reserved_until DATETIME NULL,
+  inventory_released_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_orders_public_id (public_id),
   KEY idx_orders_user_created (user_id,created_at),
   KEY idx_orders_status_created (status,created_at),
+  KEY idx_orders_inventory_expiry (inventory_reserved_until,inventory_released_at,payment_status),
   KEY idx_orders_phone (customer_phone),
   CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
