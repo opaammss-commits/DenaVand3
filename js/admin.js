@@ -4,6 +4,7 @@
  */
 
 import { Store } from './storage.js';
+import { Api } from './api-client.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
@@ -50,10 +51,68 @@ const MEDIA_LIBRARY = [
 
 let activeSection = 'overview';
 let editingProductId = null;
+let adminVerified = false;
 
-function mountAdmin() {
+function renderAdminLogin(root, message = '') {
+  root.innerHTML = `
+    <main class="container-narrow" style="max-width:440px;padding:8vh 1rem;">
+      <section class="panel" style="display:grid;gap:1rem;">
+        <div style="text-align:center;">
+          <div class="brand-logo-fa" style="font-size:1.5rem;">دِناوند</div>
+          <div class="brand-logo-text">DENAVAND</div>
+          <h1 style="font-size:1.2rem;margin-top:1rem;">ورود امن مدیریت</h1>
+          <p class="text-muted" style="font-size:.85rem;">برای دسترسی به داشبورد، با حساب مدیر وارد شوید.</p>
+        </div>
+        ${message ? `<p class="field-error" role="alert">${escapeHTML(message)}</p>` : ''}
+        <form id="admin-login-form" style="display:grid;gap:1rem;">
+          <div class="field"><label for="admin-username">نام کاربری مدیر</label><input id="admin-username" class="input" autocomplete="username" required /></div>
+          <div class="field"><label for="admin-password">رمز عبور</label><input id="admin-password" type="password" class="input" autocomplete="current-password" required /></div>
+          <button type="submit" class="btn btn-primary btn-block">ورود به پنل مدیریت</button>
+        </form>
+        <a href="/index.html" class="btn btn-outline btn-block">بازگشت به فروشگاه</a>
+      </section>
+    </main>`;
+
+  root.querySelector('#admin-login-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const user = await Api.post('/auth/login', {
+        identifier: document.getElementById('admin-username').value.trim(),
+        password: document.getElementById('admin-password').value
+      });
+      if (user.role !== 'admin') {
+        await Api.post('/auth/logout', {});
+        renderAdminLogin(root, 'این حساب دسترسی مدیریت ندارد.');
+        return;
+      }
+      adminVerified = true;
+      mountAdmin();
+    } catch (error) {
+      renderAdminLogin(root, error.message || 'ورود انجام نشد.');
+    } finally {
+      if (button?.isConnected) button.disabled = false;
+    }
+  });
+}
+
+async function mountAdmin() {
   const root = document.getElementById('admin-app');
   if (!root) return;
+  if (!adminVerified) {
+    try {
+      const user = await Api.get('/auth/me');
+      if (user.role !== 'admin') {
+        renderAdminLogin(root, 'این حساب دسترسی مدیریت ندارد.');
+        return;
+      }
+      adminVerified = true;
+    } catch {
+      renderAdminLogin(root);
+      return;
+    }
+  }
 
   const sectionMeta = ADMIN_SECTIONS.find((s) => s.id === activeSection) || ADMIN_SECTIONS[0];
   const mode = getThemeMode();
@@ -92,6 +151,7 @@ function mountAdmin() {
               ${['dark', 'light', 'dim'].map((m) => `<option value="${m}" ${m === mode ? 'selected' : ''}>تم: ${THEME_LABELS[m]}</option>`).join('')}
             </select>
             <a href="/index.html" class="btn btn-secondary btn-sm header-hide-xs">بازگشت به سایت</a>
+            <button type="button" class="btn btn-outline btn-sm" id="admin-logout">خروج امن</button>
           </div>
         </header>
 
