@@ -884,6 +884,43 @@ try {
         api_ok($config);
     }
 
+    if ($path === '/custom-requests' && $method === 'POST') {
+        require_csrf();
+        $data = json_body();
+        $name = trim((string)($data['customerName'] ?? ''));
+        $phone = normalize_digits(trim((string)($data['customerPhone'] ?? '')));
+        $email = strtolower(trim((string)($data['customerEmail'] ?? '')));
+        $productId = trim((string)($data['productId'] ?? ''));
+        $details = trim((string)($data['details'] ?? ''));
+        $note = trim((string)($data['note'] ?? ''));
+        $quantity = max(0,(int)($data['quantity'] ?? 0));
+        $errors = [];
+        if ($name !== '' && mb_strlen($name) > 190) $errors['customerName'] = 'نام بیش از حد طولانی است.';
+        if (!preg_match('/^09[0-9]{9}$/',$phone)) $errors['customerPhone'] = 'شماره موبایل معتبر ایران وارد کنید.';
+        if ($email !== '' && (!filter_var($email,FILTER_VALIDATE_EMAIL) || strlen($email)>190)) $errors['customerEmail'] = 'ایمیل معتبر نیست.';
+        if (mb_strlen($details)<10 || mb_strlen($details)>10000) $errors['details'] = 'توضیحات درخواست باید بین ۱۰ تا ۱۰۰۰۰ نویسه باشد.';
+        if (mb_strlen($note)>1000) $errors['note'] = 'توضیحات تکمیلی بیش از حد طولانی است.';
+        if ($quantity>100000) $errors['quantity'] = 'تعداد درخواستی معتبر نیست.';
+        if ($errors) api_error(422,'VALIDATION_ERROR','اطلاعات درخواست را بررسی کنید.',$errors);
+        $product = null;
+        if ($productId !== '') {
+            $productStmt = db()->prepare("SELECT public_id,title FROM products WHERE public_id=:id AND status='published' LIMIT 1");
+            $productStmt->execute([':id'=>$productId]);
+            $product = $productStmt->fetch();
+            if (!$product) api_error(404,'PRODUCT_NOT_FOUND','محصول انتخاب‌شده پیدا نشد.');
+        }
+        $user = current_user();
+        if ($user && $user['role'] !== 'customer') $user = null;
+        $requestId = 'CST-' . strtoupper(bin2hex(random_bytes(4)));
+        $insert = db()->prepare('INSERT INTO custom_requests (public_id,user_id,customer_name,customer_phone,customer_email,product_public_id,request_payload_json,status) VALUES (:public,:user,:name,:phone,:email,:product,:payload,\'new\')');
+        $insert->execute([
+            ':public'=>$requestId, ':user'=>$user ? (int)$user['id'] : null, ':name'=>$name !== '' ? $name : null,
+            ':phone'=>$phone, ':email'=>$email !== '' ? $email : null, ':product'=>$product['public_id'] ?? null,
+            ':payload'=>json_encode(['details'=>$details,'note'=>$note,'quantity'=>$quantity,'productTitle'=>$product['title'] ?? null],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+        ]);
+        api_ok(['requestId'=>$requestId,'status'=>'new'],201);
+    }
+
     if ($path === '/health' && $method === 'GET') {
         api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
     }
