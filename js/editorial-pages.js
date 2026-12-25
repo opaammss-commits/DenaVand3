@@ -3,6 +3,7 @@
  */
 
 import { Store } from './storage.js';
+import { Api } from './api-client.js';
 import { ICONS } from './icons.js';
 import { escapeHTML, formatToman, getParam, renderMedia, showToast } from './utils.js';
 import { getWishlist } from './wishlist.js';
@@ -163,15 +164,26 @@ export function initContactPage() {
   const form = document.getElementById('contact-form');
   if (!form) return;
 
-  form.addEventListener('submit', (e) => {
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = document.getElementById('ct-name').value.trim();
-    const msg = document.getElementById('ct-msg').value.trim();
-    if (name.length < 2 || msg.length < 8) {
-      showToast('لطفاً نام و متن پیام را کامل وارد کنید.', 'error');
+    const contact = document.getElementById('ct-phone').value.trim();
+    const subject = document.getElementById('ct-subject').value.trim();
+    const message = document.getElementById('ct-msg').value.trim();
+    if (name.length < 2 || contact.length < 5 || message.length < 8) {
+      showToast('لطفاً نام، راه ارتباطی و متن پیام را کامل وارد کنید.', 'error');
       return;
     }
-    showToast('پیام شما در نسخه نمایشی ثبت شد.', 'success');
-    form.reset();
+    const submit = form.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    try {
+      await Api.post('/contact-messages', { name, contact, subject, message });
+      showToast('پیام شما با موفقیت ثبت شد. به‌زودی با شما تماس می‌گیریم.', 'success');
+      form.reset();
+    } catch (error) {
+      showToast(error.message || 'ثبت پیام انجام نشد. لطفاً دوباره تلاش کنید.', 'error');
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   });
 }
