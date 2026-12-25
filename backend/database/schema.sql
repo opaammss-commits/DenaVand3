@@ -300,6 +300,27 @@ CREATE TABLE IF NOT EXISTS discount_redemptions (
   CONSTRAINT fk_redemptions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS payment_transactions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  public_id VARCHAR(100) NOT NULL,
+  order_id BIGINT UNSIGNED NOT NULL,
+  provider VARCHAR(80) NOT NULL,
+  authority VARCHAR(190) NULL,
+  reference_id VARCHAR(190) NULL,
+  amount_toman BIGINT UNSIGNED NOT NULL,
+  status ENUM('initiated','pending','verified','failed','refunded') NOT NULL DEFAULT 'initiated',
+  request_payload_json JSON NULL,
+  verified_payload_json JSON NULL,
+  verified_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_payment_transactions_public_id (public_id),
+  UNIQUE KEY uq_payment_provider_authority (provider,authority),
+  KEY idx_payment_transactions_order (order_id,status),
+  CONSTRAINT fk_payment_transactions_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS custom_requests (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   public_id VARCHAR(100) NOT NULL,
@@ -317,6 +338,60 @@ CREATE TABLE IF NOT EXISTS custom_requests (
   UNIQUE KEY uq_custom_requests_public_id (public_id),
   KEY idx_custom_requests_status_created (status,created_at),
   CONSTRAINT fk_custom_requests_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS site_pages (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  public_id VARCHAR(100) NOT NULL,
+  slug VARCHAR(190) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  content_json JSON NULL,
+  template_key VARCHAR(100) NULL,
+  status ENUM('draft','published','archived') NOT NULL DEFAULT 'draft',
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_site_pages_public_id (public_id),
+  UNIQUE KEY uq_site_pages_slug (slug),
+  KEY idx_site_pages_status_order (status,sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  public_id VARCHAR(100) NOT NULL,
+  sender_name VARCHAR(190) NOT NULL,
+  sender_contact VARCHAR(190) NOT NULL,
+  subject VARCHAR(190) NOT NULL,
+  message TEXT NOT NULL,
+  status ENUM('new','read','replied','archived','spam') NOT NULL DEFAULT 'new',
+  admin_note TEXT NULL,
+  ip_hash CHAR(64) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_contact_messages_public_id (public_id),
+  KEY idx_contact_messages_status_created (status,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS media_files (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  public_id VARCHAR(100) NOT NULL,
+  original_name VARCHAR(255) NOT NULL,
+  stored_name VARCHAR(255) NOT NULL,
+  relative_path VARCHAR(1000) NOT NULL,
+  mime_type VARCHAR(120) NOT NULL,
+  file_size BIGINT UNSIGNED NOT NULL,
+  width INT UNSIGNED NULL,
+  height INT UNSIGNED NULL,
+  alt_text VARCHAR(500) NOT NULL DEFAULT '',
+  uploaded_by BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_media_files_public_id (public_id),
+  UNIQUE KEY uq_media_files_path (relative_path(191)),
+  KEY idx_media_files_uploaded_by (uploaded_by),
+  CONSTRAINT fk_media_files_admin FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS journal_articles (
