@@ -1396,6 +1396,7 @@ function renderOrdersSection(el) {
                   <td>${escapeHTML(({paid:'پرداخت‌شده',unpaid:'پرداخت‌نشده',pending:'در انتظار',failed:'ناموفق',refunded:'بازپرداخت‌شده'})[o.paymentStatus] || o.paymentStatus || '—')}</td>
                   <td>
                     <select class="select" data-order-status="${escapeHTML(o.orderId)}" data-current-status="${escapeHTML(o.statusCode || '')}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
+                      ${!statuses.some((s) => s.value === o.statusCode) ? `<option value="${escapeHTML(o.statusCode || '')}" selected disabled>${escapeHTML(o.status || 'وضعیت ثبت‌شده')}</option>` : ''}
                       ${statuses.map((s) => `<option value="${s.value}" ${(o.statusCode || '') === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
                     </select>
                   </td>
