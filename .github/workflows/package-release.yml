@@ -61,6 +61,8 @@ jobs:
           - هرگز فایل config.php، فایل SQL یا اطلاعات ورود را در مخزن عمومی قرار ندهید.
           - نسخه پشتیبان از دیتابیس و پوشه uploads را به‌صورت منظم نگه دارید.
           EOF
+      - name: Prepare database schema export
+        run: cp backend/database/schema.sql database.sql
       - name: Build public_html.zip
         run: zip -qr public_html.zip public_html
       - name: Upload hosting package artifact
@@ -68,5 +70,13 @@ jobs:
         with:
           name: denavand-public-html
           path: public_html.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload database schema artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: denavand-database-schema
+          path: database.sql
           if-no-files-found: error
           retention-days: 7
