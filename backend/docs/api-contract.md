@@ -135,3 +135,10 @@ The current frontend is a static/Vite-built site with a central localStorage rep
 ## Protected catalog synchronization
 - `POST /admin/catalog/sync`: manager-only, CSRF-protected transactional upsert for catalog categories/products/media, journal articles, discount campaigns/coupons, and core site configuration. It records an admin audit event and does not delete database records absent from the browser payload.
 - The admin top bar exposes an explicit synchronization action. Local admin editing remains backward-compatible; data is copied to MySQL when the manager invokes this action.
+
+
+## Inventory, media and customization endpoints
+- `PATCH /admin/products/{publicId}/inventory`: manager-only, CSRF-protected inventory update; writes an audit log. Bulk catalog sync preserves server-owned stock and discount usage counters so it cannot silently restore stock after an order.
+- `POST /custom-requests`: guest/customer customization inquiry; validates contact data and product identity and stores the request in MySQL.
+- `GET /admin/custom-requests` and `DELETE /admin/custom-requests/{publicId}`: protected request inbox and audited deletion.
+- `GET /admin/media`, `POST /admin/media/upload`, `DELETE /admin/media/{publicId}`: protected media library; upload accepts JPEG/PNG/WebP/GIF up to 8 MB, verifies MIME and image dimensions, uses random filenames, and stores files under the non-executable uploads directory.
