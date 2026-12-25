@@ -967,8 +967,10 @@ try {
             $params[':category'] = (string)$_GET['category'];
         }
         if (!empty($_GET['q'])) {
-            $where[] = '(p.title LIKE :query OR p.description LIKE :query)';
-            $params[':query'] = '%' . substr(trim((string)$_GET['q']), 0, 100) . '%';
+            $where[] = '(p.title LIKE :titleQuery OR p.description LIKE :descriptionQuery)';
+            $searchTerm = '%' . substr(trim((string)$_GET['q']), 0, 100) . '%';
+            $params[':titleQuery'] = $searchTerm;
+            $params[':descriptionQuery'] = $searchTerm;
         }
         $sql = 'SELECT p.*, c.public_id AS category_public_id FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE ' . implode(' AND ', $where) . ' ORDER BY p.sort_order ASC, p.created_at DESC LIMIT :limit OFFSET :offset';
         $stmt = db()->prepare($sql);
