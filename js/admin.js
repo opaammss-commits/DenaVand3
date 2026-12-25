@@ -1753,10 +1753,36 @@ function renderBlogSection(el) {
   );
 }
 
-function renderMediaSection(el) {
+async function renderMediaSection(el) {
+  let serverMedia = [];
+  try { serverMedia = await Api.get('/admin/media'); } catch (error) { showToast(error.message || 'کتابخانه رسانه سرور دریافت نشد.', 'error'); }
+  const serverCards = (Array.isArray(serverMedia) ? serverMedia : []).map((m) => ({
+    name: m.name, path: m.path, ratio: m.width && m.height ? `${m.width}×${m.height}` : m.mimeType,
+    id: m.id, altText: m.altText
+  }));
   el.innerHTML = `
-    <p class="text-muted" style="font-size:0.84rem;margin-bottom:1rem;">دارایی‌های تصویری استودیوی دِناوند آماده استفاده در محصولات، دسته‌بندی‌ها و بنرها.</p>
+    <div class="panel" style="margin-bottom:1.25rem;">
+      <h3 style="font-size:1rem;margin-bottom:.75rem;">بارگذاری تصویر در کتابخانه رسانه</h3>
+      <form id="media-upload-form" style="display:flex;gap:.75rem;align-items:end;flex-wrap:wrap;">
+        <div class="field" style="flex:1;min-width:220px;"><label for="media-file">فایل تصویر (حداکثر ۸ مگابایت)</label><input id="media-file" class="input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required /></div>
+        <div class="field" style="flex:1;min-width:180px;"><label for="media-alt">متن جایگزین تصویر</label><input id="media-alt" class="input" maxlength="500" placeholder="توضیح کوتاه تصویر برای دسترس‌پذیری و سئو" /></div>
+        <button type="submit" class="btn btn-primary">بارگذاری تصویر</button>
+      </form>
+    </div>
+    <p class="text-muted" style="font-size:0.84rem;margin-bottom:1rem;">تصاویر بارگذاری‌شده در سرور ذخیره می‌شوند و می‌توان مسیر آن‌ها را در محصولات و بنرها استفاده کرد.</p>
     <div class="media-grid">
+      ${serverCards.map((m) => `
+        <div class="media-card">
+          <div class="media-card-img"><img src="${escapeHTML(m.path)}" alt="${escapeHTML(m.altText || m.name)}" loading="lazy" /></div>
+          <div class="media-card-meta">
+            <strong style="display:block;color:var(--text-heading);margin-bottom:4px;">${escapeHTML(m.name)}</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;">
+              <span class="mono text-muted">${escapeHTML(m.ratio)}</span>
+              <button type="button" class="text-brand" data-copy-path="${escapeHTML(m.path)}">کپی مسیر</button>
+              <button type="button" class="text-error" data-delete-media="${escapeHTML(m.id)}">حذف</button>
+            </div>
+          </div>
+        </div>`).join('')}
       ${MEDIA_LIBRARY.map((m) => `
         <div class="media-card">
           <div class="media-card-img"><img src="${m.path}" alt="${escapeHTML(m.name)}" referrerpolicy="no-referrer" /></div>
@@ -1764,16 +1790,46 @@ function renderMediaSection(el) {
             <strong style="display:block;color:var(--text-heading);margin-bottom:4px;">${escapeHTML(m.name)}</strong>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span class="mono text-muted">${m.ratio}</span>
-              <button type="button" class="text-brand" style="font-size:0.72rem;" data-copy-path="${m.path}">کپی مسیر</button>
+              <button type="button" class="text-brand" data-copy-path="${m.path}">کپی مسیر</button>
             </div>
           </div>
         </div>`).join('')}
     </div>`;
-
+  el.querySelector('#media-upload-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const file = el.querySelector('#media-file')?.files?.[0];
+    if (!file) return;
+    const button = event.currentTarget.querySelector('[type="submit"]');
+    button.disabled = true;
+    const formData = new FormData();
+    formData.append('file',file);
+    formData.append('altText',el.querySelector('#media-alt')?.value || '');
+    try {
+      await Api.upload('/admin/media/upload',formData);
+      showToast('تصویر در سرور بارگذاری شد.','success');
+      renderMediaSection(el);
+    } catch (error) {
+      showToast(error.message || 'بارگذاری تصویر ناموفق بود.','error');
+      button.disabled = false;
+    }
+  });
   el.querySelectorAll('[data-copy-path]').forEach((btn) =>
     btn.addEventListener('click', () => {
       navigator.clipboard?.writeText(btn.dataset.copyPath);
-      showToast('مسیر تصویر کپی شد.', 'info');
+      showToast('مسیر تصویر کپی شد.','info');
+    })
+  );
+  el.querySelectorAll('[data-delete-media]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await Api.delete(`/admin/media/${encodeURIComponent(btn.dataset.deleteMedia)}`);
+        showToast('تصویر از کتابخانه سرور حذف شد.','info');
+        renderMediaSection(el);
+      } catch (error) {
+        showToast(error.message || 'حذف تصویر ناموفق بود.','error');
+        btn.disabled = false;
+      }
     })
   );
 }
