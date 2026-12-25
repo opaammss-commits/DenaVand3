@@ -65,11 +65,20 @@ jobs:
         run: cp backend/database/schema.sql database.sql
       - name: Build public_html.zip
         run: zip -qr public_html.zip public_html
-      - name: Upload hosting package artifact
+      - name: Split hosting package into downloadable parts
+        run: split -b 3m -d public_html.zip public_html.part-
+      - name: Upload hosting package part 1
         uses: actions/upload-artifact@v4
         with:
-          name: denavand-public-html
-          path: public_html.zip
+          name: denavand-public-html-part-1
+          path: public_html.part-00
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload hosting package part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: denavand-public-html-part-2
+          path: public_html.part-01
           if-no-files-found: error
           retention-days: 7
 
