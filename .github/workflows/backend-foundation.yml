@@ -50,6 +50,10 @@ jobs:
         env:
           MYSQL_PWD: root
         run: mysql --host=127.0.0.1 --user=root denavand_test < backend/database/schema.sql
+      - name: Exercise server-side order creation and stock reservation
+        env:
+          MYSQL_PWD: root
+        run: bash backend/tests/order-api-smoke.sh
       - name: Verify expected schema tables
         env:
           MYSQL_PWD: root
