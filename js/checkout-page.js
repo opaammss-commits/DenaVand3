@@ -290,7 +290,7 @@ export function initCheckoutPage() {
       });
     });
 
-    document.getElementById('checkout-form')?.addEventListener('submit', (e) => {
+    document.getElementById('checkout-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       saveDomFormState();
 
