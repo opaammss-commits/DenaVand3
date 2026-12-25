@@ -625,20 +625,6 @@ try {
                     ':color' => $line['color'], ':size' => $line['size'], ':custom' => $line['customText'] !== '' ? $line['customText'] : null,
                     ':price' => $line['unitPrice'], ':qty' => $line['qty'], ':lineDiscount' => $line['lineDiscount'], ':lineTotal' => $line['finalLineTotal'],
                 ]);
-                foreach ($appliedDiscounts as $discountRow) {
-                    $redemptionInsert = $pdo->prepare('INSERT INTO discount_redemptions (campaign_id,coupon_id,order_id,user_id,customer_phone,discount_toman) VALUES (:campaign,:coupon,:order,:user,:phone,:amount)');
-                    $redemptionInsert->execute([
-                        ':campaign'=>(int)$discountRow['campaignDbId'], ':coupon'=>$discountRow['couponDbId'],
-                        ':order'=>$orderInternalId, ':user'=>$sessionUser ? (int)$sessionUser['id'] : null,
-                        ':phone'=>$phone, ':amount'=>(int)$discountRow['amount'],
-                    ]);
-                    $campaignUpdate = $pdo->prepare('UPDATE discount_campaigns SET used_count=used_count+1,orders_count=orders_count+1,total_discount_granted_toman=total_discount_granted_toman+:discount,revenue_generated_toman=revenue_generated_toman+:revenue WHERE id=:id');
-                    $campaignUpdate->execute([':discount'=>(int)$discountRow['amount'],':revenue'=>$total,':id'=>(int)$discountRow['campaignDbId']]);
-                    if ($discountRow['couponDbId']) {
-                        $couponUpdate = $pdo->prepare('UPDATE discount_coupons SET used_count=used_count+1 WHERE id=:id');
-                        $couponUpdate->execute([':id'=>(int)$discountRow['couponDbId']]);
-                    }
-                }
                 if ($line['variant']) {
                     if ($line['variant']['stock_quantity'] !== null) {
                         $stockUpdate = $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:minimum');
@@ -653,6 +639,20 @@ try {
                     $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
                     $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$product['id']]);
                     if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
+                }
+            }
+            foreach ($appliedDiscounts as $discountRow) {
+                $redemptionInsert = $pdo->prepare('INSERT INTO discount_redemptions (campaign_id,coupon_id,order_id,user_id,customer_phone,discount_toman) VALUES (:campaign,:coupon,:order,:user,:phone,:amount)');
+                $redemptionInsert->execute([
+                    ':campaign'=>(int)$discountRow['campaignDbId'], ':coupon'=>$discountRow['couponDbId'],
+                    ':order'=>$orderInternalId, ':user'=>$sessionUser ? (int)$sessionUser['id'] : null,
+                    ':phone'=>$phone, ':amount'=>(int)$discountRow['amount'],
+                ]);
+                $campaignUpdate = $pdo->prepare('UPDATE discount_campaigns SET used_count=used_count+1,orders_count=orders_count+1,total_discount_granted_toman=total_discount_granted_toman+:discount,revenue_generated_toman=revenue_generated_toman+:revenue WHERE id=:id');
+                $campaignUpdate->execute([':discount'=>(int)$discountRow['amount'],':revenue'=>$total,':id'=>(int)$discountRow['campaignDbId']]);
+                if ($discountRow['couponDbId']) {
+                    $couponUpdate = $pdo->prepare('UPDATE discount_coupons SET used_count=used_count+1 WHERE id=:id');
+                    $couponUpdate->execute([':id'=>(int)$discountRow['couponDbId']]);
                 }
             }
             $pdo->commit();
