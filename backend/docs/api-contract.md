@@ -130,3 +130,8 @@ The current frontend is a static/Vite-built site with a central localStorage rep
 - New orders are always `pending_payment` / `unpaid`. No payment transaction is marked verified and no payment success is simulated.
 - The current endpoint deliberately rejects local-only coupon/discount claims until campaign rules are persisted in MySQL and evaluated server-side. It also compares the displayed subtotal with the authoritative database subtotal to prevent silently charging a different amount.
 - Gateway integration remains disabled until merchant credentials and provider configuration are supplied.
+
+
+## Protected catalog synchronization
+- `POST /admin/catalog/sync`: manager-only, CSRF-protected transactional upsert for catalog categories/products/media, journal articles, discount campaigns/coupons, and core site configuration. It records an admin audit event and does not delete database records absent from the browser payload.
+- The admin top bar exposes an explicit synchronization action. Local admin editing remains backward-compatible; data is copied to MySQL when the manager invokes this action.
