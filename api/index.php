@@ -486,6 +486,175 @@ try {
         }
     }
 
+    if ($path === '/admin/catalog/sync' && $method === 'POST') {
+        $admin = require_auth('admin');
+        require_csrf();
+        $data = json_body();
+        $categories = is_array($data['categories'] ?? null) ? $data['categories'] : [];
+        $products = is_array($data['products'] ?? null) ? $data['products'] : [];
+        $journal = is_array($data['journal'] ?? null) ? $data['journal'] : [];
+        $campaigns = is_array($data['campaigns'] ?? null) ? $data['campaigns'] : [];
+        if (count($categories) > 500 || count($products) > 2000 || count($journal) > 500 || count($campaigns) > 500) {
+            api_error(413, 'SYNC_LIMIT_EXCEEDED', 'حجم داده‌های همگام‌سازی بیش از حد مجاز است.');
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $categoryUpsert = $pdo->prepare("INSERT INTO categories (public_id,slug,name,description,image_path,art_preset,layout_class,sort_order,filter_attributes_json,is_active) VALUES (:public,:slug,:name,:description,:image,:preset,:layout,:sort,:filters,:active) ON DUPLICATE KEY UPDATE slug=VALUES(slug),name=VALUES(name),description=VALUES(description),image_path=VALUES(image_path),art_preset=VALUES(art_preset),layout_class=VALUES(layout_class),sort_order=VALUES(sort_order),filter_attributes_json=VALUES(filter_attributes_json),is_active=VALUES(is_active)");
+            foreach ($categories as $c) {
+                if (!is_array($c)) continue;
+                $id = trim((string)($c['id'] ?? ''));
+                $name = trim((string)($c['name'] ?? ''));
+                $slug = trim((string)($c['slug'] ?? $id));
+                if ($id === '' || $name === '' || $slug === '') continue;
+                $categoryUpsert->execute([
+                    ':public'=>$id, ':slug'=>$slug, ':name'=>$name, ':description'=>$c['description'] ?? null,
+                    ':image'=>$c['image'] ?? null, ':preset'=>$c['artPreset'] ?? null, ':layout'=>$c['layoutClass'] ?? null,
+                    ':sort'=>(int)($c['order'] ?? $c['sortOrder'] ?? 0),
+                    ':filters'=>isset($c['filterAttributes']) ? json_encode($c['filterAttributes'], JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) : null,
+                    ':active'=>($c['active'] ?? true) ? 1 : 0,
+                ]);
+            }
+            $categoryParent = $pdo->prepare('UPDATE categories child JOIN categories parent ON parent.public_id=:parent SET child.parent_id=parent.id WHERE child.public_id=:child');
+            foreach ($categories as $c) {
+                if (is_array($c) && !empty($c['id']) && !empty($c['parentId'])) {
+                    $categoryParent->execute([':parent'=>(string)$c['parentId'], ':child'=>(string)$c['id']]);
+                }
+            }
+
+            $productUpsert = $pdo->prepare("INSERT INTO products (public_id,category_id,sku,slug,title,description,product_type,material_code,material_label,price_toman,old_price_toman,stock_quantity,is_available,is_featured,is_new,is_best_seller,is_customizable,ready_to_ship,shipping_days,dimensions,weight_label,shipping_note,lead_time_json,image_path,art_preset,masonry_ratio,collections_json,colors_json,sizes_json,size_prices_json,extra_attributes_json,status,sort_order) VALUES (:public,:category,:sku,:slug,:title,:description,:type,:material,:materialLabel,:price,:oldPrice,:stock,:available,:featured,:isNew,:best,:customizable,:ready,:days,:dimensions,:weight,:shippingNote,:lead,:image,:preset,:ratio,:collections,:colors,:sizes,:sizePrices,:extra,:status,:sort) ON DUPLICATE KEY UPDATE category_id=VALUES(category_id),sku=VALUES(sku),slug=VALUES(slug),title=VALUES(title),description=VALUES(description),product_type=VALUES(product_type),material_code=VALUES(material_code),material_label=VALUES(material_label),price_toman=VALUES(price_toman),old_price_toman=VALUES(old_price_toman),stock_quantity=VALUES(stock_quantity),is_available=VALUES(is_available),is_featured=VALUES(is_featured),is_new=VALUES(is_new),is_best_seller=VALUES(is_best_seller),is_customizable=VALUES(is_customizable),ready_to_ship=VALUES(ready_to_ship),shipping_days=VALUES(shipping_days),dimensions=VALUES(dimensions),weight_label=VALUES(weight_label),shipping_note=VALUES(shipping_note),lead_time_json=VALUES(lead_time_json),image_path=VALUES(image_path),art_preset=VALUES(art_preset),masonry_ratio=VALUES(masonry_ratio),collections_json=VALUES(collections_json),colors_json=VALUES(colors_json),sizes_json=VALUES(sizes_json),size_prices_json=VALUES(size_prices_json),extra_attributes_json=VALUES(extra_attributes_json),status=VALUES(status),sort_order=VALUES(sort_order)");
+            $categoryLookup = $pdo->prepare('SELECT id FROM categories WHERE public_id=:id LIMIT 1');
+            $mediaDelete = $pdo->prepare('DELETE FROM product_media WHERE product_id=(SELECT id FROM products WHERE public_id=:id)');
+            $mediaInsert = $pdo->prepare('INSERT INTO product_media (product_id,media_type,file_path,art_preset,alt_text,sort_order,metadata_json) SELECT id,:type,:path,:preset,:alt,:sort,:meta FROM products WHERE public_id=:id');
+            foreach ($products as $p) {
+                if (!is_array($p)) continue;
+                $id = trim((string)($p['id'] ?? ''));
+                $title = trim((string)($p['title'] ?? ''));
+                if ($id === '' || $title === '') continue;
+                $slug = trim((string)($p['slug'] ?? $id));
+                $categoryId = null;
+                if (!empty($p['category'])) {
+                    $categoryLookup->execute([':id'=>(string)$p['category']]);
+                    $categoryId = $categoryLookup->fetchColumn() ?: null;
+                }
+                $price = max(0,(int)($p['price'] ?? 0));
+                $oldPrice = isset($p['oldPrice']) && $p['oldPrice'] !== '' ? max(0,(int)$p['oldPrice']) : null;
+                $status = in_array(($p['status'] ?? 'published'), ['draft','published','archived'], true) ? $p['status'] : 'published';
+                $productUpsert->execute([
+                    ':public'=>$id, ':category'=>$categoryId, ':sku'=>($p['code'] ?? null) ?: null, ':slug'=>$slug, ':title'=>$title,
+                    ':description'=>$p['description'] ?? null, ':type'=>$p['productType'] ?? null,
+                    ':material'=>$p['material'] ?? null, ':materialLabel'=>$p['materialLabel'] ?? null,
+                    ':price'=>$price, ':oldPrice'=>$oldPrice, ':stock'=>max(0,(int)($p['stock'] ?? 0)),
+                    ':available'=>($p['available'] ?? true) ? 1 : 0, ':featured'=>!empty($p['featured']) ? 1 : 0,
+                    ':isNew'=>!empty($p['isNew']) ? 1 : 0, ':best'=>!empty($p['bestSeller']) ? 1 : 0,
+                    ':customizable'=>!empty($p['customizable']) ? 1 : 0, ':ready'=>!empty($p['readyToShip']) ? 1 : 0,
+                    ':days'=>max(0,(int)($p['shippingDays'] ?? 0)), ':dimensions'=>$p['dimensions'] ?? null,
+                    ':weight'=>$p['weight'] ?? null, ':shippingNote'=>$p['shippingNote'] ?? null,
+                    ':lead'=>isset($p['leadTime']) ? json_encode($p['leadTime'],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) : null,
+                    ':image'=>$p['image'] ?? null, ':preset'=>$p['artPreset'] ?? null, ':ratio'=>$p['masonryRatio'] ?? null,
+                    ':collections'=>json_encode($p['collections'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':colors'=>json_encode($p['colors'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':sizes'=>json_encode($p['sizes'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':sizePrices'=>json_encode($p['sizePrices'] ?? new stdClass(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':extra'=>json_encode($p['extraAttributes'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':status'=>$status, ':sort'=>(int)($p['sortOrder'] ?? 0),
+                ]);
+                $mediaDelete->execute([':id'=>$id]);
+                foreach (($p['gallery'] ?? []) as $idx=>$m) {
+                    if (!is_array($m)) continue;
+                    $type = in_array(($m['type'] ?? 'image'), ['image','art','video'], true) ? $m['type'] : 'image';
+                    $mediaInsert->execute([
+                        ':id'=>$id, ':type'=>$type, ':path'=>$m['src'] ?? null, ':preset'=>$m['preset'] ?? null,
+                        ':alt'=>substr((string)($m['alt'] ?? ''),0,500), ':sort'=>(int)$idx,
+                        ':meta'=>isset($m['metadata']) ? json_encode($m['metadata'],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES) : null,
+                    ]);
+                }
+            }
+
+            $journalUpsert = $pdo->prepare("INSERT INTO journal_articles (public_id,slug,title,category,excerpt,content_json,image_path,date_label,read_time_label,status,sort_order) VALUES (:public,:slug,:title,:category,:excerpt,:content,:image,:date,:readTime,:status,:sort) ON DUPLICATE KEY UPDATE slug=VALUES(slug),title=VALUES(title),category=VALUES(category),excerpt=VALUES(excerpt),content_json=VALUES(content_json),image_path=VALUES(image_path),date_label=VALUES(date_label),read_time_label=VALUES(read_time_label),status=VALUES(status),sort_order=VALUES(sort_order)");
+            foreach ($journal as $article) {
+                if (!is_array($article)) continue;
+                $id=trim((string)($article['id'] ?? '')); $title=trim((string)($article['title'] ?? ''));
+                if ($id==='' || $title==='') continue;
+                $journalUpsert->execute([
+                    ':public'=>$id, ':slug'=>trim((string)($article['slug'] ?? $id)), ':title'=>$title,
+                    ':category'=>$article['category'] ?? null, ':excerpt'=>$article['excerpt'] ?? null,
+                    ':content'=>json_encode($article['content'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':image'=>$article['image'] ?? null, ':date'=>$article['date'] ?? null,
+                    ':readTime'=>$article['readTime'] ?? null, ':status'=>in_array(($article['status'] ?? 'published'),['draft','published','archived'],true)?$article['status']:'published',
+                    ':sort'=>(int)($article['order'] ?? 0),
+                ]);
+            }
+
+            $campaignUpsert = $pdo->prepare("INSERT INTO discount_campaigns (public_id,title,description,application,discount_type,value,max_discount_toman,scope,is_active,is_stackable,priority,min_order_toman,min_quantity,starts_at,ends_at,max_total_usage,max_usage_per_customer,first_purchase_only,eligible_products_json,excluded_products_json,eligible_categories_json,eligible_customers_json,used_count,total_discount_granted_toman,revenue_generated_toman,orders_count) VALUES (:public,:title,:description,:application,:type,:value,:maxDiscount,:scope,:active,:stackable,:priority,:minOrder,:minQty,:starts,:ends,:maxUsage,:perCustomer,:firstOnly,:eligibleProducts,:excludedProducts,:eligibleCategories,:eligibleCustomers,:used,:discountGranted,:revenue,:orders) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),application=VALUES(application),discount_type=VALUES(discount_type),value=VALUES(value),max_discount_toman=VALUES(max_discount_toman),scope=VALUES(scope),is_active=VALUES(is_active),is_stackable=VALUES(is_stackable),priority=VALUES(priority),min_order_toman=VALUES(min_order_toman),min_quantity=VALUES(min_quantity),starts_at=VALUES(starts_at),ends_at=VALUES(ends_at),max_total_usage=VALUES(max_total_usage),max_usage_per_customer=VALUES(max_usage_per_customer),first_purchase_only=VALUES(first_purchase_only),eligible_products_json=VALUES(eligible_products_json),excluded_products_json=VALUES(excluded_products_json),eligible_categories_json=VALUES(eligible_categories_json),eligible_customers_json=VALUES(eligible_customers_json),used_count=VALUES(used_count),total_discount_granted_toman=VALUES(total_discount_granted_toman),revenue_generated_toman=VALUES(revenue_generated_toman),orders_count=VALUES(orders_count)");
+            $couponDisable = $pdo->prepare('UPDATE discount_coupons SET is_active=0 WHERE campaign_id=(SELECT id FROM discount_campaigns WHERE public_id=:id)');
+            $couponUpsert = $pdo->prepare('INSERT INTO discount_coupons (campaign_id,code,is_active,max_usage,used_count) SELECT c.id,:code,:active,:maxUsage,:used FROM discount_campaigns c WHERE c.public_id=:public ON DUPLICATE KEY UPDATE campaign_id=VALUES(campaign_id),is_active=VALUES(is_active),max_usage=VALUES(max_usage),used_count=VALUES(used_count)');
+            foreach ($campaigns as $campaign) {
+                if (!is_array($campaign)) continue;
+                $id=trim((string)($campaign['id'] ?? '')); $title=trim((string)($campaign['title'] ?? ''));
+                if ($id==='' || $title==='') continue;
+                $app=in_array(($campaign['application'] ?? 'coupon'),['coupon','automatic'],true)?$campaign['application']:'coupon';
+                $type=($campaign['type'] ?? 'percent')==='fixed'?'fixed':'percent';
+                $scope=in_array(($campaign['scope'] ?? 'store'),['store','products','categories'],true)?$campaign['scope']:'store';
+                $dateTime = static function($date,$time) { if (!$date) return null; $time=preg_match('/^\d{2}:\d{2}$/',(string)$time)?$time:'00:00'; return $date.' '.$time.':00'; };
+                $campaignUpsert->execute([
+                    ':public'=>$id, ':title'=>$title, ':description'=>$campaign['description'] ?? null, ':application'=>$app,
+                    ':type'=>$type, ':value'=>max(0,(int)($campaign['value'] ?? 0)), ':maxDiscount'=>max(0,(int)($campaign['maxDiscountAmount'] ?? 0)),
+                    ':scope'=>$scope, ':active'=>!empty($campaign['active'])?1:0, ':stackable'=>!empty($campaign['stackable'])?1:0,
+                    ':priority'=>(int)($campaign['priority'] ?? 50), ':minOrder'=>max(0,(int)($campaign['minOrderAmount'] ?? 0)),
+                    ':minQty'=>max(1,(int)($campaign['minQuantity'] ?? 1)), ':starts'=>$dateTime($campaign['startDate'] ?? '',$campaign['startTime'] ?? '00:00'),
+                    ':ends'=>$dateTime($campaign['endDate'] ?? '',$campaign['endTime'] ?? '23:59'),
+                    ':maxUsage'=>max(0,(int)($campaign['maxTotalUsage'] ?? 0)), ':perCustomer'=>max(0,(int)($campaign['maxUsagePerCustomer'] ?? 0)),
+                    ':firstOnly'=>!empty($campaign['firstPurchaseOnly'])?1:0,
+                    ':eligibleProducts'=>json_encode($campaign['eligibleProducts'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':excludedProducts'=>json_encode($campaign['excludedProducts'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':eligibleCategories'=>json_encode($campaign['eligibleCategories'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':eligibleCustomers'=>json_encode($campaign['eligibleCustomers'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
+                    ':used'=>max(0,(int)($campaign['usedCount'] ?? 0)), ':discountGranted'=>max(0,(int)($campaign['totalDiscountGranted'] ?? 0)),
+                    ':revenue'=>max(0,(int)($campaign['revenueGenerated'] ?? 0)), ':orders'=>max(0,(int)($campaign['ordersCount'] ?? 0)),
+                ]);
+                $couponDisable->execute([':id'=>$id]);
+                foreach (($campaign['coupons'] ?? []) as $coupon) {
+                    if (!is_array($coupon)) continue;
+                    $code=strtoupper(trim((string)($coupon['code'] ?? '')));
+                    if ($code==='') continue;
+                    $couponUpsert->execute([
+                        ':code'=>$code, ':active'=>($coupon['active'] ?? true)?1:0,
+                        ':maxUsage'=>max(0,(int)($coupon['maxUsage'] ?? 0)), ':used'=>max(0,(int)($coupon['usedCount'] ?? 0)), ':public'=>$id,
+                    ]);
+                }
+            }
+
+            $settingsMap = [
+                'site_settings'=>$data['siteSettings'] ?? null,
+                'discount_settings'=>$data['discountSettings'] ?? null,
+                'homepage_config'=>$data['homepageConfig'] ?? null,
+                'theme_config'=>$data['themeConfig'] ?? null,
+                'seo_settings'=>$data['seoSettings'] ?? null,
+                'seo_pages'=>$data['seoPages'] ?? null,
+                'seo_redirects'=>$data['seoRedirects'] ?? null,
+                'trust_modal'=>$data['trustModal'] ?? null,
+                'customize_button'=>$data['customizeButton'] ?? null,
+            ];
+            $settingUpsert = $pdo->prepare('INSERT INTO site_settings (setting_key,setting_value_json) VALUES (:key,:value) ON DUPLICATE KEY UPDATE setting_value_json=VALUES(setting_value_json)');
+            foreach ($settingsMap as $key=>$value) {
+                if ($value !== null) $settingUpsert->execute([':key'=>$key, ':value'=>json_encode($value,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)]);
+            }
+            $audit = $pdo->prepare("INSERT INTO admin_audit_logs (admin_user_id,action,entity_type,entity_public_id,after_json,ip_address,user_agent) VALUES (:admin,'catalog.full_sync','catalog',NULL,:after,:ip,:agent)");
+            $audit->execute([
+                ':admin'=>(int)$admin['id'],
+                ':after'=>json_encode(['categories'=>count($categories),'products'=>count($products),'journal'=>count($journal),'campaigns'=>count($campaigns)],JSON_UNESCAPED_UNICODE),
+                ':ip'=>substr((string)($_SERVER['REMOTE_ADDR'] ?? ''),0,45),
+                ':agent'=>substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''),0,500),
+            ]);
+            $pdo->commit();
+            api_ok(['categories'=>count($categories),'products'=>count($products),'journal'=>count($journal),'campaigns'=>count($campaigns)]);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
     if ($path === '/health' && $method === 'GET') {
         api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
     }
