@@ -704,6 +704,59 @@ try {
         }
     }
 
+    if ($path === '/admin/media' && $method === 'GET') {
+        require_auth('admin');
+        $stmt = db()->query('SELECT public_id AS id,original_name AS name,relative_path AS path,mime_type AS mimeType,file_size AS fileSize,width,height,alt_text AS altText,created_at AS createdAt FROM media_files ORDER BY created_at DESC LIMIT 500');
+        api_ok($stmt->fetchAll());
+    }
+    if ($path === '/admin/media/upload' && $method === 'POST') {
+        $admin = require_auth('admin');
+        require_csrf();
+        if (empty($_FILES['file']) || !is_array($_FILES['file'])) api_error(422,'FILE_REQUIRED','یک فایل برای بارگذاری انتخاب کنید.');
+        $file = $_FILES['file'];
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) api_error(422,'UPLOAD_FAILED','بارگذاری فایل با خطا مواجه شد.');
+        if ((int)$file['size'] < 1 || (int)$file['size'] > 8*1024*1024) api_error(413,'FILE_TOO_LARGE','حداکثر حجم فایل ۸ مگابایت است.');
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file((string)$file['tmp_name']);
+        $allowed = ['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/gif'=>'gif'];
+        if (!isset($allowed[$mime])) api_error(415,'UNSUPPORTED_FILE_TYPE','فقط تصویرهای JPG، PNG، WebP و GIF مجاز هستند.');
+        $dimensions = @getimagesize((string)$file['tmp_name']);
+        if (!$dimensions || (int)$dimensions[0] > 12000 || (int)$dimensions[1] > 12000) api_error(422,'INVALID_IMAGE','فایل تصویر معتبر نیست یا ابعاد آن بیش از حد مجاز است.');
+        $uploadsDir = dirname(__DIR__) . '/uploads';
+        if (!is_dir($uploadsDir) && !mkdir($uploadsDir,0755,true) && !is_dir($uploadsDir)) api_error(500,'UPLOAD_STORAGE_UNAVAILABLE','فضای ذخیره فایل در دسترس نیست.');
+        $storedName = bin2hex(random_bytes(18)) . '.' . $allowed[$mime];
+        $target = $uploadsDir . '/' . $storedName;
+        if (!move_uploaded_file((string)$file['tmp_name'],$target)) api_error(500,'UPLOAD_MOVE_FAILED','ذخیره فایل انجام نشد.');
+        $relativePath = '/uploads/' . $storedName;
+        $alt = trim((string)($_POST['altText'] ?? ''));
+        $insert = db()->prepare('INSERT INTO media_files (public_id,original_name,stored_name,relative_path,mime_type,file_size,width,height,alt_text,uploaded_by) VALUES (:public,:original,:stored,:path,:mime,:size,:width,:height,:alt,:admin)');
+        $publicId = public_uuid();
+        $insert->execute([
+            ':public'=>$publicId, ':original'=>substr(basename((string)$file['name']),0,255), ':stored'=>$storedName,
+            ':path'=>$relativePath, ':mime'=>$mime, ':size'=>(int)$file['size'], ':width'=>(int)$dimensions[0],
+            ':height'=>(int)$dimensions[1], ':alt'=>mb_substr($alt,0,500), ':admin'=>(int)$admin['id'],
+        ]);
+        api_ok(['id'=>$publicId,'name'=>basename((string)$file['name']),'path'=>$relativePath,'mimeType'=>$mime,'width'=>(int)$dimensions[0],'height'=>(int)$dimensions[1],'altText'=>$alt],201);
+    }
+    if (preg_match('#^/admin/media/([a-f0-9-]+)$#',$path,$mediaMatch) && $method === 'DELETE') {
+        $admin = require_auth('admin');
+        require_csrf();
+        $pdo = db();
+        $find = $pdo->prepare('SELECT relative_path FROM media_files WHERE public_id=:id LIMIT 1');
+        $find->execute([':id'=>$mediaMatch[1]]);
+        $relativePath = $find->fetchColumn();
+        if (!$relativePath) api_error(404,'MEDIA_NOT_FOUND','فایل رسانه پیدا نشد.');
+        $delete = $pdo->prepare('DELETE FROM media_files WHERE public_id=:id');
+        $delete->execute([':id'=>$mediaMatch[1]]);
+        if (str_starts_with((string)$relativePath,'/uploads/')) {
+            $filePath = dirname(__DIR__) . $relativePath;
+            if (is_file($filePath)) @unlink($filePath);
+        }
+        $audit = $pdo->prepare("INSERT INTO admin_audit_logs (admin_user_id,action,entity_type,entity_public_id,ip_address,user_agent) VALUES (:admin,'media.deleted','media',:entity,:ip,:agent)");
+        $audit->execute([':admin'=>(int)$admin['id'],':entity'=>$mediaMatch[1],':ip'=>substr((string)($_SERVER['REMOTE_ADDR']??''),0,45),':agent'=>substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,500)]);
+        api_ok(['deleted'=>true]);
+    }
+
     if ($path === '/admin/custom-requests' && $method === 'GET') {
         require_auth('admin');
         $stmt = db()->query("SELECT cr.public_id AS id,cr.customer_name AS customerName,cr.customer_phone AS customerPhone,cr.customer_email AS customerEmail,cr.status,cr.created_at AS createdAt,p.title AS productTitle,cr.request_payload_json FROM custom_requests cr LEFT JOIN products p ON p.public_id=cr.product_public_id ORDER BY cr.created_at DESC LIMIT 300");
