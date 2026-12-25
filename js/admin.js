@@ -150,6 +150,7 @@ async function mountAdmin() {
             <select class="select" id="admin-quick-theme" style="width:auto;padding:0.4rem 0.7rem;font-size:0.8rem;" aria-label="تغییر تم">
               ${['dark', 'light', 'dim'].map((m) => `<option value="${m}" ${m === mode ? 'selected' : ''}>تم: ${THEME_LABELS[m]}</option>`).join('')}
             </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="admin-sync-data">همگام‌سازی داده‌ها</button>
             <a href="/index.html" class="btn btn-secondary btn-sm header-hide-xs">بازگشت به سایت</a>
             <button type="button" class="btn btn-outline btn-sm" id="admin-logout">خروج امن</button>
           </div>
@@ -175,6 +176,35 @@ async function mountAdmin() {
       mountAdmin();
     })
   );
+
+  document.getElementById('admin-sync-data')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    const original = button.textContent;
+    button.textContent = 'در حال همگام‌سازی…';
+    try {
+      const result = await Api.post('/admin/catalog/sync', {
+        categories: Store.getCategories(),
+        products: Store.getProducts(),
+        journal: Store.getJournal(),
+        campaigns: Store.getDiscountCampaigns(),
+        siteSettings: Store.getSettings(),
+        discountSettings: Store.getDiscountSettings(),
+        homepageConfig: Store.getHomepageConfig(),
+        themeConfig: Store.getThemeConfig(),
+        seoSettings: Store.getSeoSettings(),
+        seoPages: Store.getSeoPages(),
+        seoRedirects: Store.getSeoRedirects(),
+        trustModal: Store.getTrustModalConfig(),
+        customizeButton: Store.getCustomizeBtnConfig()
+      });
+      showToast(`همگام‌سازی انجام شد: ${toPersianDigits(result.products)} محصول، ${toPersianDigits(result.categories)} دسته‌بندی، ${toPersianDigits(result.campaigns)} کمپین.`, 'success');
+    } catch (error) {
+      showToast(error.message || 'همگام‌سازی ناموفق بود.', 'error');
+    } finally {
+      if (button.isConnected) { button.disabled = false; button.textContent = original; }
+    }
+  });
 
   document.getElementById('admin-mobile-toggle')?.addEventListener('click', () => {
     document.getElementById('admin-sidebar').classList.toggle('open');
