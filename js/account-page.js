@@ -18,7 +18,7 @@ export async function initAccountPage() {
   let serverOrders = [];
 
   try {
-    serverAccount = await Api.get('/auth/me');
+    serverAccount = { ...(await Api.get('/auth/me')), loggedIn: true };
     serverOrders = await Api.get('/account/orders');
   } catch {
     serverAccount = null;
@@ -102,7 +102,7 @@ export async function initAccountPage() {
         const errorEl = document.getElementById('auth-err');
         errorEl.textContent = '';
         try {
-          serverAccount = await Api.post('/auth/login', { identifier, password });
+          serverAccount = { ...(await Api.post('/auth/login', { identifier, password })), loggedIn: true };
           serverOrders = await Api.get('/account/orders');
           showToast('با موفقیت وارد حساب کاربری شدید.', 'success');
           render();
@@ -124,7 +124,7 @@ export async function initAccountPage() {
           return;
         }
         try {
-          serverAccount = await Api.post('/auth/register', { name, phone, email, password });
+          serverAccount = { ...(await Api.post('/auth/register', { name, phone, email, password })), loggedIn: true };
           serverOrders = [];
           showToast('حساب کاربری شما با موفقیت ایجاد شد.', 'success');
           render();
