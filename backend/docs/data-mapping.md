@@ -130,3 +130,9 @@ Before implementing imports or endpoints, inspect the complete UI contracts for:
 - any production-time or reporting fields currently derived from local data
 
 Do not drop an unmapped field. Preserve it in a JSON payload until a dedicated relational mapping is confirmed.
+
+
+## Server-owned values
+- Order totals, discounts, campaign redemptions, payment state, inventory and audit events are owned by MySQL/PHP. Browser-provided unit prices and payment outcomes are never trusted.
+- Catalog sync is an explicit admin action. It updates product descriptive/catalog fields and settings while preserving database inventory and discount usage counters on existing records.
+- Storefront bootstrap reads products, categories, journal entries and public site configuration from the API after database sync; local defaults remain a fallback if the database is not configured.
