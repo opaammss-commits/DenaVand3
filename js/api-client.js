@@ -17,7 +17,7 @@ export class ApiError extends Error {
 async function request(path, options = {}) {
   const { includeMeta = false, ...fetchOptions } = options;
   const headers = new Headers(options.headers || {});
-  if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+  if (options.body !== undefined && !(typeof FormData !== 'undefined' && options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   if (csrfToken && !['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())) {
     headers.set('X-CSRF-Token', csrfToken);
   }
@@ -28,7 +28,7 @@ async function request(path, options = {}) {
       ...fetchOptions,
       headers,
       credentials: 'same-origin',
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : (typeof FormData !== 'undefined' && options.body instanceof FormData ? options.body : JSON.stringify(options.body)),
     });
   } catch {
     throw new ApiError('ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید.', 0, 'NETWORK_ERROR');
@@ -56,6 +56,7 @@ export const Api = {
   get: (path) => request(path, { method: 'GET' }),
   getWithMeta: (path) => request(path, { method: 'GET', includeMeta: true }),
   post: (path, body = {}) => request(path, { method: 'POST', body }),
+  upload: (path, formData) => request(path, { method: 'POST', body: formData }),
   patch: (path, body = {}) => request(path, { method: 'PATCH', body }),
   delete: (path) => request(path, { method: 'DELETE' }),
   clearCsrf: () => { csrfToken = ''; },
