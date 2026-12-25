@@ -26,6 +26,7 @@ const ADMIN_SECTIONS = [
   { id: 'categories', label: 'مدیریت دسته‌بندی‌ها', icon: ICONS.layers },
   { id: 'orders', label: 'سفارش‌ها', icon: ICONS.bag },
   { id: 'customers', label: 'مشتریان', icon: ICONS.user },
+  { id: 'messages', label: 'پیام‌های تماس', icon: ICONS.mail },
   { id: 'inventory', label: 'مدیریت موجودی', icon: ICONS.filter },
   { id: 'coupons', label: 'تخفیف‌ها و کدها', icon: ICONS.check },
   { id: 'discounts-pro', label: 'سیستم تخفیف پیشرفته', icon: ICONS.percent },
@@ -248,6 +249,7 @@ async function mountAdmin() {
     case 'categories': renderCategoriesSection(content); break;
     case 'orders': renderOrdersSection(content); break;
     case 'customers': renderCustomersSection(content); break;
+    case 'messages': renderContactMessagesSection(content); break;
     case 'inventory': renderInventorySection(content); break;
     case 'coupons': renderCouponsSection(content); break;
     case 'discounts-pro': renderAdvancedDiscountsSection(content, { openAdminModal, closeAdminModal }); break;
@@ -1528,6 +1530,51 @@ function renderCustomersSection(el) {
     }
   };
   load();
+}
+
+async function renderContactMessagesSection(el) {
+  const statuses = [
+    {value:'new',label:'جدید'},
+    {value:'read',label:'خوانده‌شده'},
+    {value:'replied',label:'پاسخ داده‌شده'},
+    {value:'archived',label:'بایگانی'},
+    {value:'spam',label:'هرزنامه'}
+  ];
+  el.innerHTML = '<div class="notice-bar">در حال دریافت پیام‌های ثبت‌شده از سرور…</div>';
+  try {
+    const result = await Api.getWithMeta('/admin/contact-messages?page=1&limit=100');
+    const messages = Array.isArray(result.data) ? result.data : [];
+    el.innerHTML = `
+      <div class="notice-bar" style="margin-bottom:1rem;">پیام‌های فرم تماس مستقیماً از پایگاه داده خوانده می‌شوند؛ تغییر وضعیت و یادداشت مدیر نیز در سرور ذخیره می‌شود.</div>
+      <div class="table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>فرستنده</th><th>راه ارتباطی</th><th>موضوع</th><th>پیام</th><th>تاریخ</th><th>وضعیت</th><th>یادداشت مدیر</th></tr></thead>
+          <tbody>${messages.map(m=>`
+            <tr>
+              <td>${escapeHTML(m.senderName)}</td>
+              <td class="mono">${escapeHTML(m.senderContact)}</td>
+              <td>${escapeHTML(m.subject)}</td>
+              <td style="min-width:220px;white-space:normal;line-height:1.7;">${escapeHTML(m.message)}</td>
+              <td class="tabular">${escapeHTML(m.createdAt)}</td>
+              <td><select class="select" data-message-status="${escapeHTML(m.id)}" style="min-width:125px;">${statuses.map(s=>`<option value="${s.value}" ${m.status===s.value?'selected':''}>${s.label}</option>`).join('')}</select></td>
+              <td style="min-width:200px;"><input class="input" data-message-note="${escapeHTML(m.id)}" value="${escapeHTML(m.adminNote||'')}" placeholder="یادداشت داخلی" /><button type="button" class="btn btn-outline btn-sm" data-message-save="${escapeHTML(m.id)}" style="margin-top:.35rem;">ذخیره</button></td>
+            </tr>`).join('') || '<tr><td colspan="7" class="text-muted">هنوز پیامی ثبت نشده است.</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div class="text-muted" style="margin-top:.75rem;font-size:.8rem;">مجموع پیام‌ها: ${toPersianDigits(result.meta?.total || messages.length)}</div>`;
+    el.querySelectorAll('[data-message-save]').forEach(btn=>btn.addEventListener('click',async()=>{
+      const id=btn.dataset.messageSave;
+      const status=el.querySelector(`[data-message-status="${CSS.escape(id)}"]`)?.value || 'new';
+      const adminNote=el.querySelector(`[data-message-note="${CSS.escape(id)}"]`)?.value || '';
+      btn.disabled=true;
+      try { await Api.patch(`/admin/contact-messages/${encodeURIComponent(id)}`,{status,adminNote}); showToast('پیام در سرور به‌روزرسانی شد.','success'); }
+      catch(error){ showToast(error.message||'ذخیره پیام ناموفق بود.','error'); }
+      finally { if(btn.isConnected) btn.disabled=false; }
+    }));
+  } catch(error) {
+    el.innerHTML = `<div class="notice-bar" role="alert">دریافت پیام‌ها ناموفق بود: ${escapeHTML(error.message||'خطای نامشخص')} <button type="button" class="btn btn-outline btn-sm" id="messages-retry">تلاش مجدد</button></div>`;
+    el.querySelector('#messages-retry')?.addEventListener('click',()=>renderContactMessagesSection(el));
+  }
 }
 
 function renderInventorySection(el) {
