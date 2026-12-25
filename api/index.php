@@ -997,7 +997,7 @@ try {
 
     if ($path === '/discounts' && $method === 'GET') {
         $pdo = db();
-        $campaignRows = $pdo->query("SELECT public_id,title,description,application,discount_type,value,max_discount_toman,scope,is_active,is_stackable,priority,min_order_toman,min_quantity,starts_at,ends_at,max_total_usage,max_usage_per_customer,first_purchase_only,eligible_products_json,excluded_products_json,eligible_categories_json,used_count FROM discount_campaigns WHERE is_active=1 ORDER BY priority ASC,id ASC")->fetchAll();
+        $campaignRows = $pdo->query("SELECT id,public_id,title,description,application,discount_type,value,max_discount_toman,scope,is_active,is_stackable,priority,min_order_toman,min_quantity,starts_at,ends_at,max_total_usage,max_usage_per_customer,first_purchase_only,eligible_products_json,excluded_products_json,eligible_categories_json,used_count FROM discount_campaigns WHERE is_active=1 ORDER BY priority ASC,id ASC")->fetchAll();
         $couponStmt = $pdo->prepare('SELECT code,is_active,max_usage,used_count FROM discount_coupons WHERE campaign_id=:campaign ORDER BY id ASC');
         $campaigns = [];
         foreach ($campaignRows as $row) {
