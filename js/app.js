@@ -64,11 +64,13 @@ function applyStaticPageSeo(page) {
 
 async function hydratePublicStore() {
   try {
-    const [categories, journal, config] = await Promise.all([
-      Api.get('/categories'), Api.get('/journal'), Api.get('/site-config')
+    const [categories, journal, config, discounts] = await Promise.all([
+      Api.get('/categories'), Api.get('/journal'), Api.get('/site-config'), Api.get('/discounts')
     ]);
     if (Array.isArray(categories) && categories.length) Store.setCategories(categories);
     if (Array.isArray(journal) && journal.length) Store.setJournal(journal);
+    if (Array.isArray(discounts?.campaigns)) Store.setDiscountCampaigns(discounts.campaigns);
+    if (discounts?.settings) Store.setDiscountSettings(discounts.settings);
     if (config && typeof config === 'object') {
       if (config.site_settings) Store.setSettings(config.site_settings);
       if (config.discount_settings) Store.setDiscountSettings(config.discount_settings);
