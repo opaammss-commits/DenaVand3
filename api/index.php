@@ -567,8 +567,11 @@ try {
         $where = " WHERE u.role = 'customer'";
         $params = [];
         if ($query !== '') {
-            $where .= ' AND (u.full_name LIKE :q OR u.email LIKE :q OR u.phone LIKE :q)';
-            $params[':q'] = '%' . mb_substr($query, 0, 100) . '%';
+            $where .= ' AND (u.full_name LIKE :nameQuery OR u.email LIKE :emailQuery OR u.phone LIKE :phoneQuery)';
+            $searchTerm = '%' . mb_substr($query, 0, 100) . '%';
+            $params[':nameQuery'] = $searchTerm;
+            $params[':emailQuery'] = $searchTerm;
+            $params[':phoneQuery'] = $searchTerm;
         }
         $count = db()->prepare('SELECT COUNT(*) FROM users u' . $where);
         $count->execute($params);
