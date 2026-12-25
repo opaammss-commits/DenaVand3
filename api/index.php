@@ -98,6 +98,21 @@ function attach_product_details(array $product, int $internalId): array
     return $product;
 }
 
+function normalize_digits(string $value): string
+{
+    return strtr($value, [
+        '۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9',
+        '٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9',
+    ]);
+}
+function public_uuid(): string
+{
+    $bytes = random_bytes(16);
+    $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+    $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+    $hex = bin2hex($bytes);
+    return substr($hex,0,8).'-'.substr($hex,8,4).'-'.substr($hex,12,4).'-'.substr($hex,16,4).'-'.substr($hex,20);
+}
 function json_body(): array
 {
     $data = json_decode(file_get_contents('php://input') ?: '', true);
@@ -143,6 +158,39 @@ $path = request_path();
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 try {
+    if ($path === '/auth/register' && $method === 'POST') {
+        $data = json_body();
+        $name = trim((string)($data['name'] ?? ''));
+        $phone = normalize_digits(trim((string)($data['phone'] ?? '')));
+        $email = strtolower(trim((string)($data['email'] ?? '')));
+        $password = (string)($data['password'] ?? '');
+        $errors = [];
+        if (strlen($name) < 3 || strlen($name) > 760) $errors['name'] = 'نام و نام خانوادگی را به‌درستی وارد کنید.';
+        if (!preg_match('/^09[0-9]{9}$/', $phone)) $errors['phone'] = 'شماره موبایل معتبر ایران وارد کنید.';
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) $errors['email'] = 'ایمیل معتبر وارد کنید.';
+        if (strlen($password) < 10 || strlen($password) > 72) $errors['password'] = 'رمز عبور باید حداقل ۱۰ و حداکثر ۷۲ بایت باشد.';
+        if ($errors) api_error(422, 'VALIDATION_ERROR', 'لطفاً اطلاعات ثبت‌نام را بررسی کنید.', $errors);
+
+        $exists = db()->prepare('SELECT id FROM users WHERE email=:email OR phone=:phone LIMIT 1');
+        $exists->execute([':email' => $email, ':phone' => $phone]);
+        if ($exists->fetch()) api_error(409, 'ACCOUNT_EXISTS', 'با این شماره موبایل یا ایمیل قبلاً حسابی ساخته شده است.');
+
+        $userId = public_uuid();
+        $insert = db()->prepare("INSERT INTO users (public_id,role,full_name,email,phone,password_hash,is_active) VALUES (:id,'customer',:name,:email,:phone,:hash,1)");
+        $insert->execute([
+            ':id' => $userId, ':name' => $name, ':email' => $email, ':phone' => $phone,
+            ':hash' => password_hash($password, PASSWORD_DEFAULT),
+        ]);
+        $internalId = (int)db()->lastInsertId();
+        session_regenerate_id(true);
+        $_SESSION['user_id'] = $internalId;
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        api_ok([
+            'id' => $userId, 'name' => $name, 'email' => $email, 'phone' => $phone,
+            'role' => 'customer', 'csrfToken' => $_SESSION['csrf_token'],
+        ], 201);
+    }
+
     if ($path === '/auth/login' && $method === 'POST') {
         $data = json_body();
         $identifier = trim((string)($data['identifier'] ?? $data['username'] ?? ''));
