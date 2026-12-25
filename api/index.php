@@ -8,6 +8,18 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+session_name('denavand_session');
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => '/',
+    'secure' => $isHttps,
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+ini_set('session.use_strict_mode', '1');
+session_start();
+
 function api_response(int $status, array $payload): never
 {
     http_response_code($status);
@@ -92,6 +104,34 @@ function json_body(): array
     if (!is_array($data)) api_error(400, 'INVALID_JSON', 'ساختار اطلاعات ارسالی معتبر نیست.');
     return $data;
 }
+function current_user(): ?array
+{
+    if (empty($_SESSION['user_id'])) return null;
+    $stmt = db()->prepare("SELECT id, public_id, username, full_name, email, phone, role, is_active FROM users WHERE id=:id LIMIT 1");
+    $stmt->execute([':id' => (int)$_SESSION['user_id']]);
+    $user = $stmt->fetch();
+    if (!$user || !(bool)$user['is_active']) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        return null;
+    }
+    return $user;
+}
+function require_auth(?string $role = null): array
+{
+    $user = current_user();
+    if (!$user) api_error(401, 'AUTH_REQUIRED', 'برای ادامه وارد حساب کاربری شوید.');
+    if ($role !== null && $user['role'] !== $role) api_error(403, 'FORBIDDEN', 'دسترسی لازم برای این عملیات را ندارید.');
+    return $user;
+}
+function require_csrf(): void
+{
+    $sent = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    $known = (string)($_SESSION['csrf_token'] ?? '');
+    if ($sent === '' || $known === '' || !hash_equals($known, $sent)) {
+        api_error(419, 'CSRF_FAILED', 'اعتبار درخواست منقضی شده است. صفحه را تازه‌سازی کنید.');
+    }
+}
 function request_path(): string
 {
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -103,6 +143,69 @@ $path = request_path();
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 try {
+    if ($path === '/auth/login' && $method === 'POST') {
+        $data = json_body();
+        $identifier = trim((string)($data['identifier'] ?? $data['username'] ?? ''));
+        $password = (string)($data['password'] ?? '');
+        if ($identifier === '' || $password === '') api_error(422, 'VALIDATION_ERROR', 'نام کاربری و رمز عبور الزامی است.');
+        $identifierHash = hash('sha256', mb_strtolower($identifier, 'UTF-8') . DB_PASS);
+        $ipHash = hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown') . DB_PASS);
+        $attempts = db()->prepare("SELECT COUNT(*) FROM auth_login_attempts WHERE identifier_hash=:identifier AND ip_hash=:ip AND attempted_at >= (NOW() - INTERVAL 15 MINUTE) AND was_successful=0");
+        $attempts->execute([':identifier' => $identifierHash, ':ip' => $ipHash]);
+        if ((int)$attempts->fetchColumn() >= 8) api_error(429, 'LOGIN_RATE_LIMITED', 'تعداد تلاش‌های ورود بیش از حد مجاز است. ۱۵ دقیقه دیگر تلاش کنید.');
+
+        $lookup = db()->prepare("SELECT id, public_id, username, full_name, email, phone, role, password_hash, is_active FROM users WHERE username=:username OR email=:email OR phone=:phone LIMIT 1");
+        $lookup->execute([':username' => $identifier, ':email' => $identifier, ':phone' => $identifier]);
+        $user = $lookup->fetch();
+        $valid = $user && (bool)$user['is_active'] && password_verify($password, (string)$user['password_hash']);
+        $log = db()->prepare("INSERT INTO auth_login_attempts (identifier_hash,ip_hash,was_successful) VALUES (:identifier,:ip,:success)");
+        $log->execute([':identifier' => $identifierHash, ':ip' => $ipHash, ':success' => $valid ? 1 : 0]);
+        if (!$valid) api_error(401, 'INVALID_CREDENTIALS', 'نام کاربری یا رمز عبور صحیح نیست.');
+
+        session_regenerate_id(true);
+        $_SESSION['user_id'] = (int)$user['id'];
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        $update = db()->prepare('UPDATE users SET last_login_at=NOW() WHERE id=:id');
+        $update->execute([':id' => (int)$user['id']]);
+        api_ok([
+            'id' => $user['public_id'], 'username' => $user['username'], 'name' => $user['full_name'],
+            'email' => $user['email'], 'phone' => $user['phone'], 'role' => $user['role'],
+            'csrfToken' => $_SESSION['csrf_token'],
+        ]);
+    }
+
+    if ($path === '/auth/me' && $method === 'GET') {
+        $user = current_user();
+        if (!$user) api_error(401, 'AUTH_REQUIRED', 'وارد حساب کاربری نشده‌اید.');
+        api_ok([
+            'id' => $user['public_id'], 'username' => $user['username'], 'name' => $user['full_name'],
+            'email' => $user['email'], 'phone' => $user['phone'], 'role' => $user['role'],
+            'csrfToken' => $_SESSION['csrf_token'] ?? null,
+        ]);
+    }
+
+    if ($path === '/auth/logout' && $method === 'POST') {
+        require_auth();
+        require_csrf();
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(session_name(), '', ['expires' => time() - 42000, 'path' => $params['path'], 'secure' => $params['secure'], 'httponly' => $params['httponly'], 'samesite' => 'Lax']);
+        }
+        session_destroy();
+        api_ok(['loggedOut' => true]);
+    }
+
+    if ($path === '/account' && $method === 'GET') {
+        $user = require_auth('customer');
+        $addresses = db()->prepare('SELECT id, title, recipient_name AS recipientName, recipient_phone AS recipientPhone, province, city, address, postal_code AS postalCode, is_default AS isDefault FROM user_addresses WHERE user_id=:id ORDER BY is_default DESC, id DESC');
+        $addresses->execute([':id' => (int)$user['id']]);
+        api_ok([
+            'id' => $user['public_id'], 'name' => $user['full_name'], 'email' => $user['email'],
+            'phone' => $user['phone'], 'addresses' => $addresses->fetchAll(),
+        ]);
+    }
+
     if ($path === '/health' && $method === 'GET') {
         api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
     }
