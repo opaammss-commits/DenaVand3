@@ -4,26 +4,38 @@
  */
 
 import { Store } from './storage.js';
+import { Api } from './api-client.js';
 import { escapeHTML, formatToman, renderMedia, showToast, toEnglishDigits, toPersianDigits } from './utils.js';
 import { getWishlist, toggleWishlist } from './wishlist.js';
 
-export function initAccountPage() {
+export async function initAccountPage() {
   const root = document.getElementById('account-root');
   if (!root) return;
 
   let activeTab = 'profile';
   let authMode = 'login';
+  let serverAccount = null;
+  let serverOrders = [];
+
+  try {
+    serverAccount = await Api.get('/auth/me');
+    serverOrders = await Api.get('/account/orders');
+  } catch {
+    serverAccount = null;
+    serverOrders = [];
+    Api.clearCsrf();
+  }
 
   function render() {
-    const acc = Store.getAccount();
-    const orders = Store.getOrders();
+    const acc = serverAccount || { loggedIn: false, name: '', email: '', phone: '', addresses: [] };
+    const orders = serverOrders;
     const products = Store.getProducts();
 
     if (!acc.loggedIn) {
       root.innerHTML = `
         <div class="container-narrow" style="padding-inline:0;max-width:460px;margin-inline:auto;">
           <div class="notice-bar" style="margin-bottom:1.25rem;">
-            نسخه نمایشی رابط کاربری حساب کاربری — احراز هویت واقعی پس از اتصال به بک‌اند PHP/MySQL فعال می‌شود.
+            ورود و ثبت‌نام امن با حساب واقعی شما انجام می‌شود. اطلاعات حساب فقط روی سرور ذخیره خواهد شد.
           </div>
           <div class="panel">
             <div class="filter-tabs" style="margin-bottom:1.25rem;">
@@ -40,10 +52,10 @@ export function initAccountPage() {
                 </div>
                 <div class="field">
                   <label for="login-pass">رمز عبور</label>
-                  <input id="login-pass" type="password" class="input" placeholder="حداقل ۶ کاراکتر" required />
+                  <input id="login-pass" type="password" class="input" placeholder="حداقل ۱۰ کاراکتر" required />
                 </div>
                 <span class="field-error" id="auth-err"></span>
-                <button type="submit" class="btn btn-primary btn-block">ورود به حساب نمونه</button>
+                <button type="submit" class="btn btn-primary btn-block">ورود امن به حساب</button>
               </form>` : ''}
 
             ${authMode === 'register' ? `
@@ -60,8 +72,12 @@ export function initAccountPage() {
                   <label for="reg-email">ایمیل</label>
                   <input id="reg-email" type="email" class="input" placeholder="name@example.ir" required />
                 </div>
+                <div class="field">
+                  <label for="reg-pass">رمز عبور</label>
+                  <input id="reg-pass" type="password" class="input" minlength="10" autocomplete="new-password" required />
+                </div>
                 <span class="field-error" id="auth-err"></span>
-                <button type="submit" class="btn btn-primary btn-block">ایجاد حساب نمونه</button>
+                <button type="submit" class="btn btn-primary btn-block">ایجاد حساب واقعی</button>
               </form>` : ''}
 
             ${authMode === 'recover' ? `
@@ -79,30 +95,42 @@ export function initAccountPage() {
         b.addEventListener('click', () => { authMode = b.dataset.authMode; render(); })
       );
 
-      root.querySelector('#auth-login-form')?.addEventListener('submit', (e) => {
+      root.querySelector('#auth-login-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const pass = document.getElementById('login-pass').value;
-        if (pass.length < 4) {
-          document.getElementById('auth-err').textContent = 'رمز عبور باید حداقل ۴ کاراکتر باشد.';
-          return;
+        const identifier = document.getElementById('login-email').value.trim();
+        const password = document.getElementById('login-pass').value;
+        const errorEl = document.getElementById('auth-err');
+        errorEl.textContent = '';
+        try {
+          serverAccount = await Api.post('/auth/login', { identifier, password });
+          serverOrders = await Api.get('/account/orders');
+          showToast('با موفقیت وارد حساب کاربری شدید.', 'success');
+          render();
+        } catch (error) {
+          errorEl.textContent = error.message || 'ورود انجام نشد.';
         }
-        Store.setAccount({ ...acc, loggedIn: true });
-        showToast('وارد محیط نمایشی حساب کاربری شدید.', 'success');
-        render();
       });
 
-      root.querySelector('#auth-reg-form')?.addEventListener('submit', (e) => {
+      root.querySelector('#auth-reg-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = document.getElementById('reg-name').value.trim();
         const phone = toEnglishDigits(document.getElementById('reg-phone').value.trim());
         const email = document.getElementById('reg-email').value.trim();
-        if (name.length < 3 || !/^09\d{9}$/.test(phone) || !email.includes('@')) {
-          document.getElementById('auth-err').textContent = 'لطفاً نام، شماره موبایل معتبر ایران و ایمیل صحیح وارد کنید.';
+        const password = document.getElementById('reg-pass').value;
+        const errorEl = document.getElementById('auth-err');
+        errorEl.textContent = '';
+        if (name.length < 3 || !/^09\d{9}$/.test(phone) || !email.includes('@') || password.length < 10) {
+          errorEl.textContent = 'نام، شماره موبایل، ایمیل معتبر و رمز عبور حداقل ۱۰ کاراکتری وارد کنید.';
           return;
         }
-        Store.setAccount({ ...acc, loggedIn: true, name, phone: toPersianDigits(phone), email });
-        showToast('حساب نمونه با موفقیت ایجاد شد.', 'success');
-        render();
+        try {
+          serverAccount = await Api.post('/auth/register', { name, phone, email, password });
+          serverOrders = [];
+          showToast('حساب کاربری شما با موفقیت ایجاد شد.', 'success');
+          render();
+        } catch (error) {
+          errorEl.textContent = error.message || 'ثبت‌نام انجام نشد.';
+        }
       });
 
       root.querySelector('#auth-rec-form')?.addEventListener('submit', (e) => {
@@ -132,7 +160,7 @@ export function initAccountPage() {
             <span class="text-muted" style="font-size:0.75rem;">${escapeHTML(acc.email)}</span>
           </div>
           ${tabs.map((t) => `<button type="button" class="account-nav-btn ${t.id === activeTab ? 'active' : ''}" data-acc-tab="${t.id}">${t.label}</button>`).join('')}
-          <button type="button" class="account-nav-btn text-error" id="acc-logout-btn" style="margin-top:0.5rem;border-top:1px solid var(--divider-color);">خروج از حساب نمونه</button>
+          <button type="button" class="account-nav-btn text-error" id="acc-logout-btn" style="margin-top:0.5rem;border-top:1px solid var(--divider-color);">خروج از حساب</button>
         </nav>
 
         <div class="panel">
@@ -146,7 +174,7 @@ export function initAccountPage() {
             </form>` : ''}
 
           ${activeTab === 'orders' ? `
-            <h2 style="font-size:1.2rem;margin-bottom:0.5rem;">تاریخچه سفارش‌ها (نمونه)</h2>
+            <h2 style="font-size:1.2rem;margin-bottom:0.5rem;">تاریخچه سفارش‌ها</h2>
             <p class="text-muted" style="font-size:0.8rem;margin-bottom:1rem;">این فهرست شامل داده‌های نمونه برای نمایش ساختار پیگیری سفارش است.</p>
             <div class="table-wrap">
               <table class="admin-table">
@@ -223,9 +251,17 @@ export function initAccountPage() {
       b.addEventListener('click', () => { activeTab = b.dataset.accTab; render(); })
     );
 
-    root.querySelector('#acc-logout-btn')?.addEventListener('click', () => {
-      Store.setAccount({ ...acc, loggedIn: false });
-      showToast('از حساب نمونه خارج شدید.', 'info');
+    root.querySelector('#acc-logout-btn')?.addEventListener('click', async () => {
+      try {
+        await Api.post('/auth/logout', {});
+      } catch (error) {
+        showToast(error.message || 'خروج انجام نشد.', 'error');
+        return;
+      }
+      serverAccount = null;
+      serverOrders = [];
+      Api.clearCsrf();
+      showToast('از حساب کاربری خارج شدید.', 'info');
       render();
     });
 
