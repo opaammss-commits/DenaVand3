@@ -456,12 +456,12 @@ try {
                 ]);
                 if ($line['variant']) {
                     if ($line['variant']['stock_quantity'] !== null) {
-                        $stockUpdate = $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
-                        $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$line['variant']['id']]);
+                        $stockUpdate = $pdo->prepare('UPDATE product_variants SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:minimum');
+                        $stockUpdate->execute([':qty' => $line['qty'], ':minimum' => $line['qty'], ':id' => (int)$line['variant']['id']]);
                         if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی تنوع محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
                     } else {
-                        $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:qty');
-                        $stockUpdate->execute([':qty' => $line['qty'], ':id' => (int)$product['id']]);
+                        $stockUpdate = $pdo->prepare('UPDATE products SET stock_quantity=stock_quantity-:qty WHERE id=:id AND stock_quantity>=:minimum');
+                        $stockUpdate->execute([':qty' => $line['qty'], ':minimum' => $line['qty'], ':id' => (int)$product['id']]);
                         if ($stockUpdate->rowCount() !== 1) throw new DomainException('موجودی محصول در همین لحظه تغییر کرده است. دوباره تلاش کنید.');
                     }
                 } else {
