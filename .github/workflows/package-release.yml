@@ -1,0 +1,72 @@
+name: Build hosting package
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/php-backend-foundation
+    paths:
+      - 'index.html'
+      - 'css/**'
+      - 'data/**'
+      - 'js/**'
+      - 'pages/**'
+      - 'src/assets/**'
+      - 'public/**'
+      - 'api/**'
+      - 'uploads/**'
+      - 'config.php'
+      - '.htaccess'
+      - 'backend/database/schema.sql'
+      - '.github/workflows/package-release.yml'
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble public_html directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public_html/assets public_html/uploads
+          cp index.html public_html/
+          cp -a css data js pages src api public_html/
+          cp -a public/assets/. public_html/assets/
+          cp public/robots.txt public_html/robots.txt
+          cp public/sitemap.xml public_html/sitemap.xml
+          cp .htaccess config.php public_html/
+          cp api/.htaccess public_html/api/.htaccess
+          cp uploads/.htaccess public_html/uploads/.htaccess
+          cat > public_html/INSTALL.md <<'EOF'
+          # راهنمای نصب دِناوند
+
+          ## پیش‌نیازها
+          - PHP 8.2 یا بالاتر با افزونه‌های PDO MySQL، mbstring و Fileinfo
+          - MySQL 8 یا MariaDB سازگار با JSON و InnoDB
+          - فعال بودن Apache mod_rewrite و اجازه استفاده از .htaccess
+          - فعال بودن HTTPS برای سایت عملیاتی
+
+          ## نصب
+          1. در cPanel یا DirectAdmin یک دیتابیس و کاربر دیتابیس بسازید.
+          2. فایل مستقل database.sql را در phpMyAdmin روی دیتابیس خالی Import کنید.
+          3. فایل config.php را باز کنید و DB_HOST، DB_NAME، DB_USER و DB_PASS را تنظیم کنید.
+          4. محتویات این بسته را مستقیماً در پوشه public_html هاست آپلود کنید.
+          5. دسترسی نوشتن پوشه uploads را برای PHP فعال کنید (معمولاً 755 کافی است).
+          6. HTTPS را فعال کنید و سپس /api/health را بررسی کنید.
+          7. پس از ورود مدیر، دکمه «همگام‌سازی داده‌ها» را در پنل بزنید تا کاتالوگ و تنظیمات مرورگر به MySQL منتقل شوند.
+
+          ## نکات مهم
+          - هیچ Node.js، npm، Composer، SSH یا Docker روی هاست لازم نیست.
+          - پرداخت آنلاین تا زمان قرار دادن اطلاعات پذیرنده و فعال‌سازی آداپتور درگاه غیرفعال است؛ سفارش‌ها در وضعیت «در انتظار پرداخت» ثبت می‌شوند.
+          - هرگز فایل config.php، فایل SQL یا اطلاعات ورود را در مخزن عمومی قرار ندهید.
+          - نسخه پشتیبان از دیتابیس و پوشه uploads را به‌صورت منظم نگه دارید.
+          EOF
+      - name: Build public_html.zip
+        run: zip -qr public_html.zip public_html
+      - name: Upload hosting package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: denavand-public-html
+          path: public_html.zip
+          if-no-files-found: error
+          retention-days: 7
