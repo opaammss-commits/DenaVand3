@@ -205,10 +205,3 @@ export function initCustomizePage() {
     }
   });
 }
-
-    document.getElementById('customize-form-wrap').classList.add('hidden');
-    document.getElementById('customize-req-code').textContent = `کد پیگیری درخواست: ${reqCode}`;
-    document.getElementById('customize-success-wrap').classList.remove('hidden');
-    showToast(isBulk ? 'درخواست سفارش عمده شما با موفقیت ثبت شد.' : 'درخواست شخصی‌سازی شما با موفقیت ثبت شد.', 'success');
-  });
-}
