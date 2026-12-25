@@ -1,0 +1,216 @@
+/* ==========================================================================
+   DENAVAND — Three Independently Designed Appearance Themes
+   DARK (Default) | LIGHT | DIM
+   Never uses CSS inversions. Every token maps directly to Admin Theme Editor.
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Global Surfaces */
+  --bg-main: #0e0f12;
+  --bg-secondary: #14161b;
+  --surface-primary: #181a20;
+  --surface-secondary: #1f2229;
+  --surface-elevated: #252932;
+  --header-bg: rgba(14, 15, 18, 0.92);
+  --footer-bg: #0b0c0f;
+
+  /* Typography */
+  --text-primary: #f2efea;
+  --text-secondary: #bcb7ae;
+  --text-muted: #8b867c;
+  --text-heading: #faf8f4;
+  --text-inverted: #111215;
+  --text-disabled: #5e5a54;
+
+  /* Brand Identity */
+  --brand-primary: #c6a46c;
+  --brand-secondary: #9c7d49;
+  --accent-color: #d6b680;
+  --highlight-color: #e4caa0;
+  --decorative-color: #463c2b;
+
+  /* Buttons & Interactive */
+  --btn-primary-bg: #c6a46c;
+  --btn-primary-text: #111215;
+  --btn-primary-hover: #d6b680;
+  --btn-secondary-bg: #22262f;
+  --btn-secondary-text: #f2efea;
+  --btn-secondary-hover: #2d323e;
+  --active-color: #b49158;
+  --focus-ring: #d6b680;
+  --disabled-bg: #1e2026;
+
+  /* Product Cards */
+  --card-bg: #15171c;
+  --card-border: #262a33;
+  --card-title: #f2efea;
+  --card-price: #e4caa0;
+  --discount-badge-bg: #9e4234;
+  --discount-badge-text: #faf6f3;
+  --wishlist-icon: #d8d3c9;
+  --hover-overlay: rgba(10, 11, 14, 0.56);
+
+  /* Structural Elements */
+  --border-color: #272b34;
+  --divider-color: #1f232b;
+  --shadow-color: rgba(0, 0, 0, 0.45);
+  --input-bg: #121418;
+  --input-border: #2f3440;
+  --dropdown-bg: #181b22;
+  --modal-bg: #16181f;
+  --nav-bg: #0e0f12;
+
+  /* Semantic Status */
+  --status-success: #4f9e73;
+  --status-warning: #d49a3a;
+  --status-error: #cf564a;
+  --status-info: #5d8fb8;
+
+  /* Derived Elevation */
+  --shadow-sm: 0 2px 8px var(--shadow-color);
+  --shadow-md: 0 10px 28px var(--shadow-color);
+  --shadow-lg: 0 24px 60px var(--shadow-color);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Global Surfaces */
+  --bg-main: #f6f4ef;
+  --bg-secondary: #ece8df;
+  --surface-primary: #ffffff;
+  --surface-secondary: #f2efe8;
+  --surface-elevated: #ffffff;
+  --header-bg: rgba(246, 244, 239, 0.94);
+  --footer-bg: #ebe6dc;
+
+  /* Typography */
+  --text-primary: #181614;
+  --text-secondary: #4c4740;
+  --text-muted: #6c665d;
+  --text-heading: #11100e;
+  --text-inverted: #faf8f4;
+  --text-disabled: #9f998f;
+
+  /* Brand Identity */
+  --brand-primary: #8a642c;
+  --brand-secondary: #6b4c1f;
+  --accent-color: #9e7334;
+  --highlight-color: #705020;
+  --decorative-color: #d8ccb8;
+
+  /* Buttons & Interactive */
+  --btn-primary-bg: #181614;
+  --btn-primary-text: #faf8f4;
+  --btn-primary-hover: #2e2a25;
+  --btn-secondary-bg: #e7e1d6;
+  --btn-secondary-text: #181614;
+  --btn-secondary-hover: #dcd4c5;
+  --active-color: #8a642c;
+  --focus-ring: #8a642c;
+  --disabled-bg: #e9e5dc;
+
+  /* Product Cards */
+  --card-bg: #ffffff;
+  --card-border: #e1dbd0;
+  --card-title: #181614;
+  --card-price: #6e4e1f;
+  --discount-badge-bg: #9b3528;
+  --discount-badge-text: #fff9f7;
+  --wishlist-icon: #3f3a34;
+  --hover-overlay: rgba(24, 22, 20, 0.42);
+
+  /* Structural Elements */
+  --border-color: #ddd6c9;
+  --divider-color: #e6e0d5;
+  --shadow-color: rgba(24, 22, 20, 0.08);
+  --input-bg: #ffffff;
+  --input-border: #cfc7b8;
+  --dropdown-bg: #ffffff;
+  --modal-bg: #fbfaf7;
+  --nav-bg: #f6f4ef;
+
+  /* Semantic Status */
+  --status-success: #246b45;
+  --status-warning: #99620f;
+  --status-error: #a63226;
+  --status-info: #285d87;
+
+  /* Derived Elevation */
+  --shadow-sm: 0 2px 8px var(--shadow-color);
+  --shadow-md: 0 10px 26px var(--shadow-color);
+  --shadow-lg: 0 22px 54px rgba(24, 22, 20, 0.14);
+}
+
+[data-theme="dim"] {
+  color-scheme: dark;
+
+  /* Global Surfaces */
+  --bg-main: #20242a;
+  --bg-secondary: #262b32;
+  --surface-primary: #2b3038;
+  --surface-secondary: #323842;
+  --surface-elevated: #39404b;
+  --header-bg: rgba(32, 36, 42, 0.94);
+  --footer-bg: #1b1f24;
+
+  /* Typography */
+  --text-primary: #edeae4;
+  --text-secondary: #c0bcb3;
+  --text-muted: #98938a;
+  --text-heading: #f7f4ee;
+  --text-inverted: #1a1d22;
+  --text-disabled: #6f737a;
+
+  /* Brand Identity */
+  --brand-primary: #d1b17a;
+  --brand-secondary: #b0915b;
+  --accent-color: #dec18d;
+  --highlight-color: #ecd5a9;
+  --decorative-color: #4f483a;
+
+  /* Buttons & Interactive */
+  --btn-primary-bg: #d1b17a;
+  --btn-primary-text: #1b1f24;
+  --btn-primary-hover: #dec18d;
+  --btn-secondary-bg: #353b46;
+  --btn-secondary-text: #edeae4;
+  --btn-secondary-hover: #404856;
+  --active-color: #be9d64;
+  --focus-ring: #dec18d;
+  --disabled-bg: #2e333c;
+
+  /* Product Cards */
+  --card-bg: #272c34;
+  --card-border: #3a414c;
+  --card-title: #f2efe9;
+  --card-price: #e5cb9d;
+  --discount-badge-bg: #a8493b;
+  --discount-badge-text: #fbf6f4;
+  --wishlist-icon: #dedad1;
+  --hover-overlay: rgba(20, 23, 28, 0.5);
+
+  /* Structural Elements */
+  --border-color: #3c434f;
+  --divider-color: #313742;
+  --shadow-color: rgba(8, 10, 14, 0.34);
+  --input-bg: #23272e;
+  --input-border: #434b59;
+  --dropdown-bg: #2a2f38;
+  --modal-bg: #282d36;
+  --nav-bg: #20242a;
+
+  /* Semantic Status */
+  --status-success: #5cad81;
+  --status-warning: #dca649;
+  --status-error: #d9695d;
+  --status-info: #70a2cb;
+
+  /* Derived Elevation */
+  --shadow-sm: 0 2px 8px var(--shadow-color);
+  --shadow-md: 0 10px 26px var(--shadow-color);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.42);
+}

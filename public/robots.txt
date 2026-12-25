@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Allow: /css/
+Allow: /js/
+Allow: /assets/
+Allow: /src/assets/
+Disallow: /pages/admin.html
+Disallow: /pages/account.html
+Disallow: /pages/cart.html
+Disallow: /pages/checkout.html
+Disallow: /pages/wishlist.html
+Disallow: /pages/compare.html
+
+Sitemap: https://denavand.ir/sitemap.xml

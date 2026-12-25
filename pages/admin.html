@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>پنل مدیریت | دِناوند — DENAVAND</title>
+    <meta name="description" content="داشبورد مدیریت فروشگاه و ویرایشگر پیشرفته سه تم ظاهری دِناوند." />
+    <meta name="robots" content="noindex, nofollow" />
+    <script>
+      (function () {
+        try {
+          var m = localStorage.getItem('denavand_theme_mode');
+          document.documentElement.setAttribute('data-theme', (m === 'light' || m === 'dim' || m === 'dark') ? m : 'dark');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/variables.css" />
+    <link rel="stylesheet" href="/css/themes.css" />
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/layout.css" />
+    <link rel="stylesheet" href="/css/components.css" />
+    <link rel="stylesheet" href="/css/responsive.css" />
+    <link rel="stylesheet" href="/css/admin.css" />
+  </head>
+  <body data-page="admin" class="admin-body">
+    <div id="admin-app"></div>
+    <script type="module" src="/js/admin.js"></script>
+  </body>
+</html>

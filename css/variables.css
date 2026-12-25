@@ -1,0 +1,87 @@
+/* ==========================================================================
+   DENAVAND — Design Tokens & System Foundations
+   Pure CSS Custom Properties (Zero Framework)
+   ========================================================================== */
+
+:root {
+  /* Typography Families */
+  --font-persian: 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+  --font-display-latin: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Fluid Type Scale */
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.875rem;     /* 14px */
+  --text-base: 0.96875rem; /* 15.5px */
+  --text-md: 1.0625rem;    /* 17px */
+  --text-lg: 1.25rem;      /* 20px */
+  --text-xl: 1.5rem;       /* 24px */
+  --text-2xl: 1.875rem;    /* 30px */
+  --text-3xl: clamp(1.95rem, 3.2vw, 2.75rem);
+  --text-hero: clamp(2.25rem, 4.4vw, 3.85rem);
+
+  /* Font Weights (disciplined scale) */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Line Heights */
+  --leading-tight: 1.2;
+  --leading-snug: 1.38;
+  --leading-normal: 1.65;
+  --leading-relaxed: 1.82;
+
+  /* Spacing Scale (4px baseline) */
+  --space-1: 0.25rem;  /* 4px */
+  --space-2: 0.5rem;   /* 8px */
+  --space-3: 0.75rem;  /* 12px */
+  --space-4: 1rem;     /* 16px */
+  --space-5: 1.25rem;  /* 20px */
+  --space-6: 1.5rem;   /* 24px */
+  --space-8: 2rem;     /* 32px */
+  --space-10: 2.5rem;  /* 40px */
+  --space-12: 3rem;    /* 48px */
+  --space-16: 4rem;    /* 64px */
+  --space-20: 5rem;    /* 80px */
+  --space-24: 6rem;    /* 96px */
+
+  /* Layout Dimensions */
+  --container-max: 1380px;
+  --container-narrow: 960px;
+  --container-pad: clamp(1rem, 3.5vw, 2.5rem);
+  --header-height: 76px;
+  --header-height-mobile: 64px;
+  --admin-sidebar-w: 264px;
+
+  /* Border Radii (consistent architectural geometry) */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* Motion Timing */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+  --duration-slow: 360ms;
+
+  /* Z-index Hierarchy */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-header: 40;
+  --z-dropdown: 60;
+  --z-drawer: 80;
+  --z-modal: 100;
+  --z-lightbox: 120;
+  --z-toast: 140;
+
+  /* Icon Sizing */
+  --icon-sm: 16px;
+  --icon-md: 19px;
+  --icon-lg: 22px;
+  --icon-xl: 28px;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "DENAVAND — دناوند",
+  "description": "فروشگاه آنلاین آثار دکوراتیو، چوبی، اکریلیک و برش لیزری دناوند | اصالت در اوج ظرافت",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
