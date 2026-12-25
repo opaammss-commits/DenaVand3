@@ -786,7 +786,8 @@ try {
                 }
                 $price = max(0,(int)($p['price'] ?? 0));
                 $oldPrice = isset($p['oldPrice']) && $p['oldPrice'] !== '' ? max(0,(int)$p['oldPrice']) : null;
-                $status = in_array(($p['status'] ?? 'published'), ['draft','published','archived'], true) ? $p['status'] : 'published';
+                $productStatus = (string)($p['status'] ?? 'published');
+                $status = in_array($productStatus, ['draft','published','archived'], true) ? $productStatus : 'published';
                 $productUpsert->execute([
                     ':public'=>$id, ':category'=>$categoryId, ':sku'=>($p['code'] ?? null) ?: null, ':slug'=>$slug, ':title'=>$title,
                     ':description'=>$p['description'] ?? null, ':type'=>$p['productType'] ?? null,
@@ -828,7 +829,7 @@ try {
                     ':category'=>$article['category'] ?? null, ':excerpt'=>$article['excerpt'] ?? null,
                     ':content'=>json_encode($article['content'] ?? [],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),
                     ':image'=>$article['image'] ?? null, ':date'=>$article['date'] ?? null,
-                    ':readTime'=>$article['readTime'] ?? null, ':status'=>in_array(($article['status'] ?? 'published'),['draft','published','archived'],true)?$article['status']:'published',
+                    ':readTime'=>$article['readTime'] ?? null, ':status'=>in_array(($article['status'] ?? 'published'),['draft','published','archived'],true)?($article['status'] ?? 'published'):'published',
                     ':sort'=>(int)($article['order'] ?? 0),
                 ]);
             }
@@ -840,9 +841,11 @@ try {
                 if (!is_array($campaign)) continue;
                 $id=trim((string)($campaign['id'] ?? '')); $title=trim((string)($campaign['title'] ?? ''));
                 if ($id==='' || $title==='') continue;
-                $app=in_array(($campaign['application'] ?? 'coupon'),['coupon','automatic'],true)?$campaign['application']:'coupon';
+                $appCandidate=(string)($campaign['application'] ?? 'coupon');
+                $app=in_array($appCandidate,['coupon','automatic'],true)?$appCandidate:'coupon';
                 $type=($campaign['type'] ?? 'percent')==='fixed'?'fixed':'percent';
-                $scope=in_array(($campaign['scope'] ?? 'store'),['store','products','categories'],true)?$campaign['scope']:'store';
+                $scopeCandidate=(string)($campaign['scope'] ?? 'store');
+                $scope=in_array($scopeCandidate,['store','products','categories'],true)?$scopeCandidate:'store';
                 $dateTime = static function($date,$time) { if (!$date) return null; $time=preg_match('/^\d{2}:\d{2}$/',(string)$time)?$time:'00:00'; return $date.' '.$time.':00'; };
                 $campaignUpsert->execute([
                     ':public'=>$id, ':title'=>$title, ':description'=>$campaign['description'] ?? null, ':application'=>$app,
