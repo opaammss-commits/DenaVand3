@@ -254,6 +254,55 @@ try {
         ]);
     }
 
+    if ($path === '/account' && $method === 'PATCH') {
+        $user = require_auth('customer');
+        require_csrf();
+        $data = json_body();
+        $name = trim((string)($data['name'] ?? ''));
+        $phone = normalize_digits(trim((string)($data['phone'] ?? '')));
+        $email = strtolower(trim((string)($data['email'] ?? '')));
+        $errors = [];
+        if (strlen($name) < 3 || strlen($name) > 760) $errors['name'] = 'نام معتبر وارد کنید.';
+        if (!preg_match('/^09[0-9]{9}$/', $phone)) $errors['phone'] = 'شماره موبایل معتبر ایران وارد کنید.';
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) $errors['email'] = 'ایمیل معتبر وارد کنید.';
+        if ($errors) api_error(422, 'VALIDATION_ERROR', 'لطفاً اطلاعات حساب را بررسی کنید.', $errors);
+        $exists = db()->prepare('SELECT id FROM users WHERE (email=:email OR phone=:phone) AND id<>:id LIMIT 1');
+        $exists->execute([':email' => $email, ':phone' => $phone, ':id' => (int)$user['id']]);
+        if ($exists->fetch()) api_error(409, 'ACCOUNT_EXISTS', 'این شماره موبایل یا ایمیل به حساب دیگری تعلق دارد.');
+        $update = db()->prepare('UPDATE users SET full_name=:name, phone=:phone, email=:email WHERE id=:id');
+        $update->execute([':name' => $name, ':phone' => $phone, ':email' => $email, ':id' => (int)$user['id']]);
+        api_ok(['id' => $user['public_id'], 'name' => $name, 'phone' => $phone, 'email' => $email]);
+    }
+
+    if ($path === '/account/addresses' && $method === 'POST') {
+        $user = require_auth('customer');
+        require_csrf();
+        $data = json_body();
+        $title = trim((string)($data['title'] ?? 'منزل'));
+        $province = trim((string)($data['province'] ?? ''));
+        $city = trim((string)($data['city'] ?? ''));
+        $address = trim((string)($data['address'] ?? ''));
+        $postal = normalize_digits(trim((string)($data['postalCode'] ?? '')));
+        if ($title === '' || $province === '' || $city === '' || $address === '' || !preg_match('/^[0-9]{10}$/', $postal)) {
+            api_error(422, 'VALIDATION_ERROR', 'عنوان، استان، شهر، نشانی کامل و کد پستی ۱۰ رقمی الزامی است.');
+        }
+        $count = db()->prepare('SELECT COUNT(*) FROM user_addresses WHERE user_id=:id');
+        $count->execute([':id' => (int)$user['id']]);
+        $isDefault = (int)$count->fetchColumn() === 0 ? 1 : 0;
+        $insert = db()->prepare('INSERT INTO user_addresses (user_id,title,province,city,address,postal_code,is_default) VALUES (:user,:title,:province,:city,:address,:postal,:default)');
+        $insert->execute([':user' => (int)$user['id'], ':title' => $title, ':province' => $province, ':city' => $city, ':address' => $address, ':postal' => $postal, ':default' => $isDefault]);
+        api_ok(['id' => (int)db()->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/account/addresses/([0-9]+)$#', $path, $matches) && $method === 'DELETE') {
+        $user = require_auth('customer');
+        require_csrf();
+        $delete = db()->prepare('DELETE FROM user_addresses WHERE id=:id AND user_id=:user');
+        $delete->execute([':id' => (int)$matches[1], ':user' => (int)$user['id']]);
+        if ($delete->rowCount() < 1) api_error(404, 'ADDRESS_NOT_FOUND', 'نشانی موردنظر پیدا نشد.');
+        api_ok(['deleted' => true]);
+    }
+
     if ($path === '/account/orders' && $method === 'GET') {
         $user = require_auth('customer');
         $ordersStmt = db()->prepare('SELECT id, public_id AS orderId, customer_name AS customer, customer_phone AS phone, city, order_date_label AS date, items_count AS itemsCount, subtotal_toman AS subtotal, discount_toman AS discountAmount, shipping_toman AS shippingCost, total_toman AS total, applied_discounts_json, status, status_label AS statusLabel FROM orders WHERE user_id=:user ORDER BY created_at DESC LIMIT 100');
