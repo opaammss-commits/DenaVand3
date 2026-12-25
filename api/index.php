@@ -995,6 +995,42 @@ try {
         }
     }
 
+    if ($path === '/discounts' && $method === 'GET') {
+        $pdo = db();
+        $campaignRows = $pdo->query("SELECT public_id,title,description,application,discount_type,value,max_discount_toman,scope,is_active,is_stackable,priority,min_order_toman,min_quantity,starts_at,ends_at,max_total_usage,max_usage_per_customer,first_purchase_only,eligible_products_json,excluded_products_json,eligible_categories_json,used_count FROM discount_campaigns WHERE is_active=1 ORDER BY priority ASC,id ASC")->fetchAll();
+        $couponStmt = $pdo->prepare('SELECT code,is_active,max_usage,used_count FROM discount_coupons WHERE campaign_id=:campaign ORDER BY id ASC');
+        $campaigns = [];
+        foreach ($campaignRows as $row) {
+            $couponStmt->execute([':campaign'=>(int)$row['id']]);
+            $coupons = [];
+            foreach ($couponStmt->fetchAll() as $coupon) {
+                if (!(bool)$coupon['is_active']) continue;
+                $coupons[] = ['code'=>$coupon['code'],'active'=>true,'maxUsage'=>(int)$coupon['max_usage'],'usedCount'=>(int)$coupon['used_count']];
+            }
+            $starts = $row['starts_at'] ? new DateTimeImmutable((string)$row['starts_at']) : null;
+            $ends = $row['ends_at'] ? new DateTimeImmutable((string)$row['ends_at']) : null;
+            $campaigns[] = [
+                'id'=>$row['public_id'],'title'=>$row['title'],'description'=>$row['description'],
+                'application'=>$row['application'],'type'=>$row['discount_type'],'value'=>(int)$row['value'],
+                'maxDiscountAmount'=>(int)$row['max_discount_toman'],'scope'=>$row['scope'],'active'=>(bool)$row['is_active'],
+                'stackable'=>(bool)$row['is_stackable'],'priority'=>(int)$row['priority'],
+                'minOrderAmount'=>(int)$row['min_order_toman'],'minQuantity'=>(int)$row['min_quantity'],
+                'startDate'=>$starts ? $starts->format('Y-m-d') : '', 'startTime'=>$starts ? $starts->format('H:i') : '00:00',
+                'endDate'=>$ends ? $ends->format('Y-m-d') : '', 'endTime'=>$ends ? $ends->format('H:i') : '23:59',
+                'maxTotalUsage'=>(int)$row['max_total_usage'],'maxUsagePerCustomer'=>(int)$row['max_usage_per_customer'],
+                'firstPurchaseOnly'=>(bool)$row['first_purchase_only'],
+                'eligibleProducts'=>json_decode((string)$row['eligible_products_json'],true) ?: [],
+                'excludedProducts'=>json_decode((string)$row['excluded_products_json'],true) ?: [],
+                'eligibleCategories'=>json_decode((string)$row['eligible_categories_json'],true) ?: [],
+                'eligibleCustomers'=>[],'usedCount'=>(int)$row['used_count'],'coupons'=>$coupons,
+            ];
+        }
+        $settingsStmt = $pdo->prepare('SELECT setting_value_json FROM site_settings WHERE setting_key=:key LIMIT 1');
+        $settingsStmt->execute([':key'=>'discount_settings']);
+        $discountSettings = json_decode((string)($settingsStmt->fetchColumn() ?: '{}'),true) ?: [];
+        api_ok(['campaigns'=>$campaigns,'settings'=>$discountSettings]);
+    }
+
     if ($path === '/site-config' && $method === 'GET') {
         $keys = ['site_settings','discount_settings','homepage_config','theme_config','seo_settings','seo_pages','seo_redirects','trust_modal','customize_button'];
         $stmt = db()->prepare('SELECT setting_key, setting_value_json FROM site_settings WHERE setting_key IN (' . implode(',', array_fill(0, count($keys), '?')) . ')');
