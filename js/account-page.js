@@ -18,7 +18,7 @@ export async function initAccountPage() {
   let serverOrders = [];
 
   try {
-    serverAccount = { ...(await Api.get('/auth/me')), loggedIn: true };
+    serverAccount = { ...(await Api.get('/auth/me')), ...(await Api.get('/account')), loggedIn: true };
     serverOrders = await Api.get('/account/orders');
   } catch {
     serverAccount = null;
@@ -102,7 +102,7 @@ export async function initAccountPage() {
         const errorEl = document.getElementById('auth-err');
         errorEl.textContent = '';
         try {
-          serverAccount = { ...(await Api.post('/auth/login', { identifier, password })), loggedIn: true };
+          serverAccount = { ...(await Api.post('/auth/login', { identifier, password })), ...(await Api.get('/account')), loggedIn: true };
           serverOrders = await Api.get('/account/orders');
           showToast('با موفقیت وارد حساب کاربری شدید.', 'success');
           render();
@@ -124,7 +124,7 @@ export async function initAccountPage() {
           return;
         }
         try {
-          serverAccount = { ...(await Api.post('/auth/register', { name, phone, email, password })), loggedIn: true };
+          serverAccount = { ...(await Api.post('/auth/register', { name, phone, email, password })), ...(await Api.get('/account')), loggedIn: true };
           serverOrders = [];
           showToast('حساب کاربری شما با موفقیت ایجاد شد.', 'success');
           render();
@@ -207,7 +207,8 @@ export async function initAccountPage() {
             </div>
             <form id="add-addr-form" class="form-grid" style="border-top:1px solid var(--divider-color);padding-top:1.25rem;">
               <div class="field"><label>عنوان نشانی</label><input id="ad-title" class="input" placeholder="مثلاً: محل کار" required /></div>
-              <div class="field"><label>شهر</label><input id="ad-city" class="input" placeholder="تهران" required /></div>
+              <div class="field"><label>استان</label><input id="ad-province" class="input" placeholder="خراسان رضوی" required /></div>
+              <div class="field"><label>شهر</label><input id="ad-city" class="input" placeholder="قوچان" required /></div>
               <div class="field span-2"><label>نشانی کامل</label><input id="ad-line" class="input" required /></div>
               <div class="field"><label>کد پستی</label><input id="ad-postal" class="input mono" maxlength="10" required /></div>
               <div class="span-2"><button type="submit" class="btn btn-secondary">افزودن نشانی جدید</button></div>
@@ -265,37 +266,49 @@ export async function initAccountPage() {
       render();
     });
 
-    root.querySelector('#profile-form')?.addEventListener('submit', (e) => {
+    root.querySelector('#profile-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      Store.setAccount({
-        ...acc,
-        name: document.getElementById('prof-name').value.trim(),
-        phone: document.getElementById('prof-phone').value.trim(),
-        email: document.getElementById('prof-email').value.trim()
-      });
-      showToast('اطلاعات کاربری ذخیره شد.', 'success');
-      render();
+      try {
+        const updated = await Api.patch('/account', {
+          name: document.getElementById('prof-name').value.trim(),
+          phone: toEnglishDigits(document.getElementById('prof-phone').value.trim()),
+          email: document.getElementById('prof-email').value.trim()
+        });
+        serverAccount = { ...serverAccount, ...updated, loggedIn: true };
+        showToast('اطلاعات حساب با موفقیت ذخیره شد.', 'success');
+        render();
+      } catch (error) {
+        showToast(error.message || 'ذخیره اطلاعات انجام نشد.', 'error');
+      }
     });
 
-    root.querySelector('#add-addr-form')?.addEventListener('submit', (e) => {
+    root.querySelector('#add-addr-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const nextAddr = {
-        id: `addr-${Date.now()}`,
-        title: document.getElementById('ad-title').value.trim(),
-        province: 'ایران',
-        city: document.getElementById('ad-city').value.trim(),
-        address: document.getElementById('ad-line').value.trim(),
-        postalCode: document.getElementById('ad-postal').value.trim()
-      };
-      Store.setAccount({ ...acc, addresses: [...(acc.addresses || []), nextAddr] });
-      showToast('نشانی جدید اضافه شد.', 'success');
-      render();
+      try {
+        await Api.post('/account/addresses', {
+          title: document.getElementById('ad-title').value.trim(),
+          province: document.getElementById('ad-province').value.trim(),
+          city: document.getElementById('ad-city').value.trim(),
+          address: document.getElementById('ad-line').value.trim(),
+          postalCode: toEnglishDigits(document.getElementById('ad-postal').value.trim())
+        });
+        serverAccount = { ...serverAccount, ...(await Api.get('/account')), loggedIn: true };
+        showToast('نشانی جدید ذخیره شد.', 'success');
+        render();
+      } catch (error) {
+        showToast(error.message || 'ثبت نشانی انجام نشد.', 'error');
+      }
     });
 
     root.querySelectorAll('[data-del-addr]').forEach((b) =>
-      b.addEventListener('click', () => {
-        Store.setAccount({ ...acc, addresses: (acc.addresses || []).filter((a) => a.id !== b.dataset.delAddr) });
-        render();
+      b.addEventListener('click', async () => {
+        try {
+          await Api.delete(`/account/addresses/${encodeURIComponent(b.dataset.delAddr)}`);
+          serverAccount = { ...serverAccount, ...(await Api.get('/account')), loggedIn: true };
+          render();
+        } catch (error) {
+          showToast(error.message || 'حذف نشانی انجام نشد.', 'error');
+        }
       })
     );
 
