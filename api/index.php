@@ -1080,7 +1080,12 @@ try {
     }
 
     if ($path === '/health' && $method === 'GET') {
-        api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
+        try {
+            db()->query('SELECT 1');
+        } catch (Throwable $e) {
+            api_error(503,'DATABASE_UNAVAILABLE','اتصال پایگاه داده برقرار نیست. تنظیمات config.php و دسترسی دیتابیس را بررسی کنید.');
+        }
+        api_ok(['status'=>'ok','php'=>PHP_VERSION,'database'=>'ok']);
     }
     if ($path === '/products' && $method === 'GET') {
         $page = max(1, (int)($_GET['page'] ?? 1));
