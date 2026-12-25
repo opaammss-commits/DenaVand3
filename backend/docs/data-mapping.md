@@ -123,6 +123,7 @@ Before implementing imports or endpoints, inspect the complete UI contracts for:
 - all category editor fields and deletion/re-parenting behavior
 - complete checkout shipping-method and payment-method values
 - custom-request form payload and admin workflow
+- page editor's exact block schema and media-library metadata
 - media library records and upload metadata
 - all theme token fields and homepage section types
 - exact SEO product/category metadata storage
