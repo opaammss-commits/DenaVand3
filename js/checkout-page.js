@@ -6,6 +6,7 @@
  */
 
 import { Store } from './storage.js';
+import { Api } from './api-client.js';
 import { IRAN_PROVINCES } from '../data/admin-demo.js';
 import { escapeHTML, formatToman, toEnglishDigits, toPersianDigits, showToast } from './utils.js';
 import { getCartItems, clearCart } from './cart.js';
@@ -315,6 +316,53 @@ export function initCheckoutPage() {
         showToast('لطفاً خطاهای فرم را بررسی و اصلاح کنید.', 'error');
         return;
       }
+
+      function finalEvalSubtotalForServer() {
+        const ctx = evaluateCartDiscounts(getEvalCtx(Store.getAppliedCoupons(), { id: Store.getAccount()?.id || '', name, email: customerDraft.email || '', phone }));
+        return ctx.rawSubtotal;
+      }
+      function finalExpectedDiscountForServer() {
+        const ctx = evaluateCartDiscounts(getEvalCtx(Store.getAppliedCoupons(), { id: Store.getAccount()?.id || '', name, email: customerDraft.email || '', phone }));
+        return ctx.totalDiscount;
+      }
+
+      try {
+        await Api.get('/auth/csrf');
+        const serverOrder = await Api.post('/orders', {
+          items: items.map((item) => ({
+            id: item.id, qty: item.qty, color: item.color || '', size: item.size || '',
+            customText: item.customText || ''
+          })),
+          customer: {
+            name, phone, email: customerDraft.email || '',
+            province: formState.province, city: formState.city, address, postalCode: postal, note: formState.note
+          },
+          shippingMethod,
+          paymentMethod: formState.payment,
+          couponCodes: Store.getAppliedCoupons(),
+          expectedSubtotal: finalEvalSubtotalForServer(),
+          expectedDiscount: finalExpectedDiscountForServer()
+        });
+        clearCart();
+        Store.setAppliedCoupons([]);
+        root.innerHTML = `
+          <div class="panel" style="border-color:var(--brand-primary);">
+            <h2 style="font-size:1.25rem;margin-bottom:.5rem;">سفارش با موفقیت در سرور ثبت شد</h2>
+            <p style="font-size:.88rem;margin-bottom:1rem;">شناسه سفارش: <strong class="mono">${escapeHTML(serverOrder.orderId)}</strong></p>
+            <div class="summary-row"><span>جمع کالاها</span><span class="tabular">${formatToman(serverOrder.subtotal)}</span></div>
+            <div class="summary-row"><span>هزینه ارسال</span><span class="tabular">${formatToman(serverOrder.shipping)}</span></div>
+            <div class="summary-row summary-row--total"><span>مبلغ قابل پرداخت</span><strong class="tabular text-brand">${formatToman(serverOrder.total)}</strong></div>
+            <div class="notice-bar notice-bar--warn" style="margin-top:1rem;">سفارش ثبت شده اما پرداخت هنوز انجام نشده است. درگاه بانکی به‌دلیل نبود اطلاعات پذیرنده متصل نشده؛ وضعیت سفارش «در انتظار پرداخت» باقی مانده است.</div>
+            <div style="display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.25rem;">
+              <a href="/pages/account.html" class="btn btn-primary btn-sm">پیگیری سفارش</a>
+              <a href="/pages/shop.html" class="btn btn-outline btn-sm">بازگشت به فروشگاه</a>
+            </div>
+          </div>`;
+        showToast('سفارش در پایگاه داده ثبت شد؛ پرداخت هنوز انجام نشده است.', 'success');
+      } catch (error) {
+        showToast(error.message || 'ثبت سفارش در سرور ناموفق بود.', 'error');
+      }
+      return;
 
       // Authoritative re-validation with real customer identity right before committing
       const customerObj = {
