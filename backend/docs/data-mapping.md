@@ -52,7 +52,7 @@ Source: \`js/storage.js\` and \`js/account-page.js\`.
 The current account is explicitly a UI demo object; login/register/recovery are not server authentication. Do not migrate demo credentials or treat \`loggedIn\` in localStorage as authentication.
 
 - Create real \`users\` records with server-generated IDs and PHP \`password_hash()\` hashes.
-- Login must be verified server-side; never store plaintext passwords or trusted auth state in localStorage.
+- Login must be verified server-side; never store plaintext passwords or trusted auth state in localStorage. Store only hashed password-reset tokens and use the login-attempt ledger for throttling; never store raw reset tokens or raw IPs there.
 - Addresses map to \`user_addresses\`, preserving title, province, city, address, postal code and default status.
 - Email and phone may be nullable individually, but at least one verified login identifier must be enforced by application validation.
 
@@ -112,7 +112,11 @@ Source: \`js/seo-engine.js\`, \`js/storage.js\`.
 - Product gallery media -> \`product_media\`; general media library file records may require a separate table after the complete media editor contract is inspected. Files themselves must live in controlled server storage, not inside MySQL blobs.
 - Validate file type, size, image dimensions and authorization on upload; generate safe server-side names.
 
-## 10. Not yet fully mapped
+## 10. Administrator bootstrap and credentials
+
+The public repository must not contain a production administrator username/password, password hash paired with a known credential, or a deployable SQL dump containing the real admin account. The final standalone `database.sql` is assembled separately for the owner and contains one generated admin username plus a PHP-compatible `password_hash()` hash. The matching plaintext password is disclosed only in the final private handoff, never in GitHub or `INSTALL.md`. The admin account is inserted by SQL import; no installer, setup token, public admin-registration route or setup wizard is allowed. A `username` column is required for this contract.
+
+## 11. Not yet fully mapped
 
 Before implementing imports or endpoints, inspect the complete UI contracts for:
 - all product editor fields, optional per-size pricing and inventory adjustments
