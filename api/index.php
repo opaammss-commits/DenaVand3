@@ -254,6 +254,31 @@ try {
         ]);
     }
 
+    if ($path === '/account/orders' && $method === 'GET') {
+        $user = require_auth('customer');
+        $ordersStmt = db()->prepare('SELECT id, public_id AS orderId, customer_name AS customer, customer_phone AS phone, city, order_date_label AS date, items_count AS itemsCount, subtotal_toman AS subtotal, discount_toman AS discountAmount, shipping_toman AS shippingCost, total_toman AS total, applied_discounts_json, status, status_label AS statusLabel FROM orders WHERE user_id=:user ORDER BY created_at DESC LIMIT 100');
+        $ordersStmt->execute([':user' => (int)$user['id']]);
+        $orders = $ordersStmt->fetchAll();
+        $itemsStmt = db()->prepare('SELECT product_public_id AS id, title_snapshot AS title, quantity AS qty, unit_price_toman AS price, line_discount_toman AS discount, color_snapshot AS color, size_snapshot AS size FROM order_items WHERE order_id=:order ORDER BY id ASC');
+        foreach ($orders as &$order) {
+            $order['itemsCount'] = (int)$order['itemsCount'];
+            foreach (['subtotal','discountAmount','shippingCost','total'] as $amount) $order[$amount] = (int)$order[$amount];
+            $order['appliedDiscounts'] = $order['applied_discounts_json'] ? json_decode((string)$order['applied_discounts_json'], true) : [];
+            unset($order['applied_discounts_json']);
+            $itemsStmt->execute([':order' => (int)$order['id']]);
+            $order['items'] = $itemsStmt->fetchAll();
+            foreach ($order['items'] as &$item) {
+                foreach (['qty','price','discount'] as $number) $item[$number] = (int)$item[$number];
+            }
+            unset($item);
+            $order['statusKey'] = $order['status'] === 'completed' ? 'success' : ($order['status'] === 'cancelled' ? 'danger' : 'warning');
+            $order['status'] = $order['statusLabel'] ?: $order['status'];
+            unset($order['statusLabel'], $order['id']);
+        }
+        unset($order);
+        api_ok($orders);
+    }
+
     if ($path === '/health' && $method === 'GET') {
         api_ok(['status' => 'ok', 'php' => PHP_VERSION, 'database' => 'not_checked']);
     }
