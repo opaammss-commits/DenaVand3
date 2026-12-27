@@ -1,7 +1,7 @@
 /**
- * DENAVAND — Storage Repository (API-Ready Boundary)
- * Abstracts prototype localStorage persistence so future PHP/MySQL endpoints
- * can replace these methods without touching UI components.
+ * DENAVAND — Storage Repository
+ * Admin data uses the authenticated server/MySQL adapter when the admin session is active.
+ * Shopper preferences and cart state remain browser-local until their own integration stage.
  *
  * NOTE: Never use localStorage for real authentication tokens or payment data.
  */
