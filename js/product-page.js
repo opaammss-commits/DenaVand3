@@ -7,6 +7,7 @@ import { Store } from './storage.js';
 import { ICONS } from './icons.js';
 import {
   escapeHTML,
+  sanitizeSafeImgSrc,
   formatToman,
   getParam,
   toPersianDigits,
@@ -100,9 +101,10 @@ export function initProductDetailPage() {
   const trustCfg = Store.getTrustModalConfig();
 
   function renderSlide(slide) {
-    if (slide.type === 'image' && slide.src) {
+    const safeSrc = sanitizeSafeImgSrc(slide?.src);
+    if (slide?.type === 'image' && safeSrc) {
       const resolvedAlt = Store.getResolvedImageAlt(slide.src, slide.alt || product.seo?.imageAlt || product.title);
-      return `<img src="${escapeHTML(slide.src)}" alt="${escapeHTML(resolvedAlt)}" referrerpolicy="no-referrer" />`;
+      return `<img src="${escapeHTML(safeSrc)}" alt="${escapeHTML(resolvedAlt)}" referrerpolicy="no-referrer" />`;
     }
     return renderProductArtSVG(slide.preset || 'column-study', slide.alt || product.title);
   }
