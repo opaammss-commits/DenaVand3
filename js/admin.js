@@ -5,7 +5,7 @@
 
 import { Store } from './storage.js';
 import { startAdminAuth } from './admin-auth-ui.js';
-import { logoutAdmin } from './admin-api.js';
+import { logoutAdmin, getAdminResource, createAdminResource, updateAdminResource } from './admin-api.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
@@ -977,7 +977,7 @@ function renderProductsSection(el) {
   el.querySelectorAll('[data-del-prod]').forEach((b) =>
     b.addEventListener('click', () => {
       Store.setProducts(Store.getProducts().filter((p) => p.id !== b.dataset.delProd));
-      showToast('محصول حذف شد.', 'info');
+      showToast('محصول از فروشگاه غیرفعال شد و سابقه آن حفظ شد.', 'info');
       renderProductsSection(el);
     })
   );
@@ -1270,6 +1270,13 @@ function renderCategoriesSection(el) {
     b.addEventListener('click', () => {
       const target = Store.getCategories().find((c) => c.id === b.dataset.delCat);
       if (!target) return;
+      const linkedProducts = Store.getProducts().filter((product) =>
+        product.category === target.id || product.category === target.slug || product.categoryId === target.id
+      );
+      if (linkedProducts.length) {
+        showToast('ابتدا دسته‌بندی محصولات مرتبط را تغییر دهید؛ این دسته هنوز محصول فعال دارد.', 'error');
+        return;
+      }
       openAdminModal(`
         <h3 style="font-size:1.05rem;margin-bottom:0.65rem;">حذف دسته‌بندی «${escapeHTML(target.name)}»</h3>
         <p style="font-size:0.84rem;color:var(--text-secondary);margin-bottom:0.9rem;">برای جلوگیری از لینک شکسته (404)، می‌توانید یک ریدایرکت ۳۰۱ به صفحه دسته‌بندی‌ها ایجاد کنید.</p>
@@ -1294,7 +1301,7 @@ function renderCategoriesSection(el) {
         }
         Store.setCategories(Store.getCategories().filter((c) => c.id !== target.id));
         closeAdminModal();
-        showToast('دسته‌بندی حذف شد.', 'info');
+        showToast('دسته‌بندی از فروشگاه غیرفعال شد و سابقه آن حفظ شد.', 'info');
         renderCategoriesSection(el);
       });
     })
@@ -1304,10 +1311,11 @@ function renderCategoriesSection(el) {
 function renderOrdersSection(el) {
   const orders = Store.getOrders();
   const statuses = [
-    { label: 'در حال آماده‌سازی', key: 'warning' },
-    { label: 'ارسال شده', key: 'info' },
-    { label: 'تحویل شده', key: 'success' },
-    { label: 'لغو شده', key: 'error' }
+    { code: 'pending', label: 'در انتظار پرداخت', key: 'info' },
+    { code: 'processing', label: 'در حال آماده‌سازی', key: 'warning' },
+    { code: 'shipped', label: 'ارسال شده', key: 'info' },
+    { code: 'delivered', label: 'تحویل شده', key: 'success' },
+    { code: 'cancelled', label: 'لغو شده', key: 'error' }
   ];
 
   el.innerHTML = `
@@ -1322,9 +1330,9 @@ function renderOrdersSection(el) {
               <td class="tabular">${escapeHTML(o.phone)}</td>
               <td>${escapeHTML(o.city)}</td>
               <td class="tabular">${formatToman(o.total)}</td>
-              <td>
+              <td><button type="button" class="btn btn-ghost btn-sm" data-order-details="${escapeHTML(o.id)}">جزئیات</button>
                 <select class="select" data-order-status="${escapeHTML(o.id)}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
-                  ${statuses.map((s) => `<option value="${s.label}|${s.key}" ${o.status === s.label ? 'selected' : ''}>${s.label}</option>`).join('')}
+                  ${statuses.map((s) => `<option value="${s.code}" ${o.statusCode === s.code ? 'selected' : ''}>${s.label}</option>`).join('')}
                 </select>
               </td>
             </tr>`).join('')}
@@ -1332,36 +1340,109 @@ function renderOrdersSection(el) {
       </table>
     </div>`;
 
-  el.querySelectorAll('[data-order-status]').forEach((sel) =>
-    sel.addEventListener('change', (e) => {
-      const [status, statusKey] = e.target.value.split('|');
-      const next = Store.getOrders().map((o) => (o.id === sel.dataset.orderStatus ? { ...o, status, statusKey } : o));
-      Store.setOrders(next);
-      showToast('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.', 'success');
-    })
-  );
+  el.querySelectorAll('[data-order-details]').forEach((button) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const { data: order } = await getAdminResource('/api/admin/orders/' + encodeURIComponent(button.dataset.orderDetails));
+      const customer = order.customer || {};
+      const shipping = order.shipping || {};
+      openAdminModal(`
+        <h3 style="font-size:1.05rem;margin-bottom:.8rem;">جزئیات سفارش ${escapeHTML(order.id)}</h3>
+        <div class="notice-bar">وضعیت پرداخت: ${escapeHTML(order.paymentStatus)} | وضعیت سفارش: ${escapeHTML(order.status)}</div>
+        <p>مشتری: ${escapeHTML(customer.name || customer.fullName || '—')} — ${escapeHTML(customer.phone || '—')}</p>
+        <p>نشانی: ${escapeHTML([shipping.province, shipping.city, shipping.address, shipping.address_line].filter(Boolean).join('، ') || '—')}</p>
+        <div class="table-wrap"><table class="admin-table"><thead><tr><th>محصول</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th></tr></thead><tbody>
+          ${order.items.map(item => `<tr><td>${escapeHTML(item.title_snapshot)}</td><td>${toPersianDigits(item.quantity)}</td><td>${formatToman(item.unitPrice)}</td><td>${formatToman(item.lineTotal)}</td></tr>`).join('')}
+        </tbody></table></div>
+        <p style="margin-top:.8rem;">جمع کل: <strong>${formatToman(order.total)}</strong></p>
+        <p>یادداشت: ${escapeHTML(order.notes || '—')}</p>`);
+    } catch { showToast('جزئیات سفارش دریافت نشد.', 'error'); }
+    finally { button.disabled = false; }
+  }));
+  el.querySelectorAll('[data-order-status]').forEach((sel) => {
+    sel.dataset.previousStatus = sel.value;
+    sel.addEventListener('change', async () => {
+      const previous = sel.dataset.previousStatus;
+      sel.disabled = true;
+      try {
+        await updateAdminResource('/api/admin/orders/' + encodeURIComponent(sel.dataset.orderStatus), { status: sel.value });
+        sel.dataset.previousStatus = sel.value;
+        showToast('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.', 'success');
+      } catch {
+        sel.value = previous;
+        showToast('به‌روزرسانی وضعیت سفارش انجام نشد.', 'error');
+      } finally { sel.disabled = false; }
+    });
+  });
 }
 
 function renderCustomersSection(el) {
-  const customers = Store.getCustomers();
-  el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">اطلاعات مشتریان از پایگاه داده دریافت می‌شود؛ ویرایش حساب مشتری در این مرحله غیرفعال است.</div>
-    <div class="table-wrap">
-      <table class="admin-table">
-        <thead><tr><th>نام</th><th>ایمیل</th><th>شهر</th><th>سفارش‌ها</th><th>جمع خرید</th><th>عضویت</th></tr></thead>
-        <tbody>
-          ${customers.map((c) => `
-            <tr>
-              <td><strong>${escapeHTML(c.name)}</strong></td>
-              <td class="mono">${escapeHTML(c.email)}</td>
-              <td>${escapeHTML(c.city)}</td>
-              <td class="tabular">${toPersianDigits(c.orders)}</td>
-              <td class="tabular">${formatToman(c.spent)}</td>
-              <td class="tabular">${escapeHTML(c.joined)}</td>
-            </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`;
+  el.innerHTML = '<div class="notice-bar">در حال دریافت اطلاعات مشتریان از پایگاه داده...</div>';
+  getAdminResource('/api/admin/customers').then(({ data = [] }) => {
+    el.innerHTML = `
+      <div class="panel" style="margin-bottom:1rem;">
+        <h3 style="font-size:1rem;margin-bottom:.8rem;">ثبت مشتری توسط مدیر</h3>
+        <form id="customer-create-form" class="form-grid">
+          <div class="field"><label>نام و نام خانوادگی</label><input id="customer-name" class="input" required maxlength="160" /></div>
+          <div class="field"><label>شماره موبایل</label><input id="customer-phone" class="input mono" maxlength="20" placeholder="09123456789" /></div>
+          <div class="field"><label>ایمیل</label><input id="customer-email" type="email" class="input" maxlength="191" /></div>
+          <div class="span-2"><button type="submit" class="btn btn-primary btn-sm">ثبت مشتری</button></div>
+        </form>
+        <p class="text-muted" style="font-size:.76rem;margin-top:.5rem;">حداقل یکی از شماره موبایل یا ایمیل باید ثبت شود. این عملیات حساب ورود ایجاد نمی‌کند.</p>
+      </div>
+      <div class="table-wrap"><table class="admin-table">
+        <thead><tr><th>نام</th><th>موبایل</th><th>ایمیل</th><th>نشانی‌ها</th><th>سفارش‌ها</th><th>جمع خرید</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+        <tbody>${data.map(c => `<tr>
+          <td><strong>${escapeHTML(c.name)}</strong></td><td class="mono">${escapeHTML(c.phone || '—')}</td>
+          <td class="mono">${escapeHTML(c.email || '—')}</td><td>${toPersianDigits((c.addresses || []).length)}</td>
+          <td class="tabular">${toPersianDigits(c.orders)}</td><td class="tabular">${formatToman(c.spent)}</td>
+          <td><span class="status-text status-text--${c.active ? 'success' : 'error'}">${c.active ? 'فعال' : 'غیرفعال'}</span></td>
+          <td><button type="button" class="btn btn-secondary btn-sm" data-customer-edit="${escapeHTML(c.id)}">ویرایش</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-customer-toggle="${escapeHTML(c.id)}" data-active="${c.active ? '1' : '0'}">${c.active ? 'غیرفعال‌سازی' : 'فعال‌سازی'}</button></td>
+        </tr>`).join('') || '<tr><td colspan="8">هنوز مشتری ثبت نشده است.</td></tr>'}</tbody>
+      </table></div>`;
+    el.querySelector('#customer-create-form')?.addEventListener('submit', async e => {
+      e.preventDefault(); const button = e.submitter; button.disabled = true;
+      try {
+        await createAdminResource('/api/admin/customers', {
+          name: document.getElementById('customer-name').value.trim(),
+          phone: document.getElementById('customer-phone').value.trim(),
+          email: document.getElementById('customer-email').value.trim()
+        });
+        showToast('مشتری در پایگاه داده ثبت شد.', 'success'); renderCustomersSection(el);
+      } catch { showToast('ثبت مشتری انجام نشد؛ اطلاعات یا شماره/ایمیل تکراری است.', 'error'); }
+      finally { button.disabled = false; }
+    });
+    el.querySelectorAll('[data-customer-toggle]').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await updateAdminResource('/api/admin/customers/' + encodeURIComponent(button.dataset.customerToggle), { active: button.dataset.active !== '1' });
+        showToast('وضعیت مشتری به‌روزرسانی شد.', 'success'); renderCustomersSection(el);
+      } catch { showToast('تغییر وضعیت مشتری انجام نشد.', 'error'); button.disabled = false; }
+    }));
+    el.querySelectorAll('[data-customer-edit]').forEach(button => button.addEventListener('click', () => {
+      const customer = data.find(c => c.id === button.dataset.customerEdit); if (!customer) return;
+      openAdminModal(`
+        <h3 style="font-size:1.05rem;margin-bottom:1rem;">ویرایش اطلاعات مشتری</h3>
+        <form id="customer-edit-form" class="form-grid">
+          <div class="field span-2"><label>نام</label><input id="customer-edit-name" class="input" required maxlength="160" value="${escapeHTML(customer.name)}" /></div>
+          <div class="field"><label>موبایل</label><input id="customer-edit-phone" class="input mono" value="${escapeHTML(customer.phone)}" /></div>
+          <div class="field"><label>ایمیل</label><input id="customer-edit-email" type="email" class="input" value="${escapeHTML(customer.email)}" /></div>
+          <div class="span-2"><button class="btn btn-primary btn-sm" type="submit">ذخیره اطلاعات</button></div>
+        </form>`);
+      document.getElementById('customer-edit-form')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        try {
+          await updateAdminResource('/api/admin/customers/' + encodeURIComponent(customer.id), {
+            name: document.getElementById('customer-edit-name').value.trim(),
+            phone: document.getElementById('customer-edit-phone').value.trim(),
+            email: document.getElementById('customer-edit-email').value.trim()
+          });
+          closeAdminModal(); showToast('اطلاعات مشتری به‌روزرسانی شد.', 'success'); renderCustomersSection(el);
+        } catch { showToast('ذخیره انجام نشد؛ اطلاعات یا شماره/ایمیل تکراری را بررسی کنید.', 'error'); }
+      });
+    }));
+  }).catch(() => { el.innerHTML = '<div class="notice-bar">دریافت مشتریان از سرور ناموفق بود. صفحه را دوباره بارگذاری کنید.</div>'; });
 }
 
 function renderInventorySection(el) {

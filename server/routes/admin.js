@@ -31,8 +31,8 @@ function cleanSlug(value, fallback) {
 async function loadState(connection) {
   const [settings] = await connection.execute('SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1', [STATE_KEY]);
   const state = settings.length ? parseJson(settings[0].setting_value) : {};
-  const [products] = await connection.execute('SELECT payload FROM products ORDER BY created_at DESC');
-  const [categories] = await connection.execute('SELECT payload FROM categories ORDER BY sort_order ASC, name ASC');
+  const [products] = await connection.execute('SELECT payload FROM products WHERE is_active = 1 ORDER BY created_at DESC');
+  const [categories] = await connection.execute('SELECT payload FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC');
   const [journalRows] = await connection.execute('SELECT payload FROM journal_items ORDER BY created_at DESC');
   const [orders] = await connection.execute(
     'SELECT order_number, status, grand_total, customer_snapshot, shipping_snapshot, created_at FROM orders ORDER BY created_at DESC LIMIT 500'
@@ -65,6 +65,7 @@ async function loadState(connection) {
       city: shipping.city || '',
       total: Number(row.grand_total || 0),
       status,
+      statusCode: row.status,
       statusKey,
       date: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''
     };
@@ -144,7 +145,9 @@ async function saveCatalog(connection, state) {
     productIdsSeen.add(id);
     productSlugsSeen.add(slug);
     if (sku) productSkusSeen.add(sku);
-    const category = categories.find((c) => c.slug === p.category || c.id === p.category || c.id === p.categoryId);
+    const categoryRef = p.category || p.categoryId;
+    const category = categories.find((c) => c.slug === categoryRef || c.id === categoryRef);
+    if (categoryRef && !category) throw Object.assign(new Error('Unknown product category'), { status: 400 });
     const categoryId = category?.id || null;
     const price = Number(p.price);
     const stock = Number(p.stock);
@@ -202,7 +205,9 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
   try {
     connection = await pool.getConnection();
     await connection.beginTransaction();
-    await saveCatalog(connection, req.body.data);
+    if (Array.isArray(req.body.data.denavand_products) && Array.isArray(req.body.data.denavand_categories)) {
+      await saveCatalog(connection, req.body.data);
+    }
     if (Array.isArray(req.body.data.denavand_journal)) {
       if (req.body.data.denavand_journal.length > 1000) throw Object.assign(new Error('Journal size limit exceeded'), { status: 400 });
       const articleIds = new Set();

@@ -63,3 +63,14 @@ export async function logoutAdmin() {
   });
   csrfToken = '';
 }
+
+
+export async function getAdminResource(path) {
+  return request(path);
+}
+export async function createAdminResource(path, data) {
+  return request(path, { method: 'POST', headers: { 'X-CSRF-Token': csrfToken }, body: JSON.stringify(data) });
+}
+export async function updateAdminResource(path, data) {
+  return request(path, { method: 'PATCH', headers: { 'X-CSRF-Token': csrfToken }, body: JSON.stringify(data) });
+}
