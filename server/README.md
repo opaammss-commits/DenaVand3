@@ -38,7 +38,7 @@ Responses use a `{ "data": ... }` envelope except health and error responses.
 4. If the Node app is behind a trusted reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of trusted proxy hops (commonly `1`); never enable proxy trust without knowing the hosting topology.
 5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS.
 
-Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer data is read-only in this dashboard stage.
+Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer records can be managed through authenticated admin APIs.
 
 ## Customer authentication
 
@@ -51,7 +51,7 @@ Admin state is read from and written to MySQL. Products and categories are mirro
 
 ## Important implementation boundary
 
-This branch adds a protected admin-state API and connects the management dashboard to MySQL-backed state. It does not yet implement customer authentication, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
+This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
 
 
 ## Storefront data boundary
