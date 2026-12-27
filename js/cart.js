@@ -9,6 +9,7 @@ import { evaluateCartDiscounts } from './discount-engine.js';
 
 export function getCartItems() {
   const saved = Store.getCart();
+  if (Store.getPublicDataStatus() !== 'ready') return [];
   const products = Store.getProducts();
   const normalized = saved.map((item) => {
     const product = products.find((entry) => String(entry.id) === String(item.id));
