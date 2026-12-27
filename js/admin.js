@@ -4,6 +4,7 @@
  */
 
 import { Store } from './storage.js';
+import { startAdminAuth } from './admin-auth-ui.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
@@ -2031,4 +2032,4 @@ function renderTrustModalSection(el) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', mountAdmin);
+document.addEventListener('DOMContentLoaded', () => startAdminAuth(mountAdmin));
