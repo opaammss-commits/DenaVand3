@@ -10,6 +10,7 @@ on:
       - feature/customer-auth-security
       - feature/server-side-access-control
       - feature/api-input-security
+      - feature/api-input-security
   pull_request:
     branches:
       - main
@@ -74,6 +75,8 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check server/middleware/api-security.js
+          node --check server/routes/catalog.js
+          node --check server/routes/storefront.js
           node --check server/scripts/api-security-smoke.js
           node --check server/auth/admin-auth.js
           node --check server/auth/customer-auth.js
@@ -119,25 +122,25 @@ jobs:
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/journal > /tmp/journal.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/storefront > /tmp/storefront.json
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/storefront.json','utf8')); if(!Array.isArray(s.data.denavand_products)||!s.data.denavand_products.length||!Array.isArray(s.data.denavand_categories)||!Array.isArray(s.data.denavand_journal)) process.exit(1);"
-          CUSTOM_STATUS=$(curl --silent --output /tmp/custom-request.json --write-out '%{http_code}' -H 'Content-Type: application/json' --data '{"productId":"dnv-101","customerName":"CI Test","customerPhone":"09123456789","details":"CI integration test custom request","note":"automated test"}' http://127.0.0.1:3210/api/v1/custom-requests)
+          CUSTOM_STATUS=$(curl --silent --output /tmp/custom-request.json --write-out '%{http_code}' -H 'Origin: http://127.0.0.1:3210' -H 'Content-Type: application/json' --data '{"productId":"dnv-101","customerName":"CI Test","customerPhone":"09123456789","details":"CI integration test custom request","note":"automated test"}' http://127.0.0.1:3210/api/v1/custom-requests)
           test "$CUSTOM_STATUS" = "201"
           ADMIN_STATUS=$(curl --silent --output /tmp/admin-state.json --write-out '%{http_code}' http://127.0.0.1:3210/api/admin/state)
           test "$ADMIN_STATUS" = "401"
           LOGIN_PAYLOAD=$(node --input-type=module -e "process.stdout.write(JSON.stringify({username:process.env.ADMIN_USERNAME,password:process.env.ADMIN_PASSWORD}))")
-          curl --silent --show-error --fail --cookie-jar /tmp/admin-cookies -H 'Content-Type: application/json' --data "$LOGIN_PAYLOAD" http://127.0.0.1:3210/api/admin/login > /tmp/admin-login.json
+          curl --silent --show-error --fail --cookie-jar /tmp/admin-cookies -H 'Origin: http://127.0.0.1:3210' -H 'Content-Type: application/json' --data "$LOGIN_PAYLOAD" http://127.0.0.1:3210/api/admin/login > /tmp/admin-login.json
           CSRF_TOKEN=$(node --input-type=module -e "import fs from 'node:fs'; process.stdout.write(JSON.parse(fs.readFileSync('/tmp/admin-login.json','utf8')).csrfToken)")
           node server/scripts/admin-crud-smoke.js
           node server/scripts/customer-auth-smoke.js
 
           curl --silent --show-error --fail --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state > /tmp/admin-state.json
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); if(!Array.isArray(s.data.denavand_products)||s.data.denavand_products.length===0||!Array.isArray(s.data.denavand_categories)||s.data.denavand_categories.length===0||!Array.isArray(s.data.denavand_custom_requests)||s.data.denavand_custom_requests.length!==1) process.exit(1);"
-          BAD_CSRF=$(curl --silent --output /tmp/bad-csrf.json --write-out '%{http_code}' --cookie /tmp/admin-cookies -H 'Content-Type: application/json' -X PUT --data '{"data":{}}' http://127.0.0.1:3210/api/admin/state)
+          BAD_CSRF=$(curl --silent --output /tmp/bad-csrf.json --write-out '%{http_code}' --cookie /tmp/admin-cookies -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:3210' -X PUT --data '{"data":{}}' http://127.0.0.1:3210/api/admin/state)
           test "$BAD_CSRF" = "403"
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); s.data.denavand_seo_settings={ciAdminStateWrite:true}; fs.writeFileSync('/tmp/admin-update.json',JSON.stringify({data:s.data}));"
-          curl --silent --show-error --fail --cookie /tmp/admin-cookies -H "X-CSRF-Token: $CSRF_TOKEN" -H 'Content-Type: application/json' -X PUT --data-binary @/tmp/admin-update.json http://127.0.0.1:3210/api/admin/state > /tmp/admin-save.json
+          curl --silent --show-error --fail --cookie /tmp/admin-cookies -H 'Origin: http://127.0.0.1:3210' -H "X-CSRF-Token: $CSRF_TOKEN" -H 'Content-Type: application/json' -X PUT --data-binary @/tmp/admin-update.json http://127.0.0.1:3210/api/admin/state > /tmp/admin-save.json
           curl --silent --show-error --fail --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state > /tmp/admin-state-after.json
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state-after.json','utf8')); if(s.data.denavand_seo_settings?.ciAdminStateWrite!==true) process.exit(1);"
-          curl --silent --show-error --fail --cookie /tmp/admin-cookies --cookie-jar /tmp/admin-cookies -H "X-CSRF-Token: $CSRF_TOKEN" -X POST http://127.0.0.1:3210/api/admin/logout
+          curl --silent --show-error --fail --cookie /tmp/admin-cookies --cookie-jar /tmp/admin-cookies -H 'Origin: http://127.0.0.1:3210' -H "X-CSRF-Token: $CSRF_TOKEN" -X POST http://127.0.0.1:3210/api/admin/logout
           LOGGED_OUT=$(curl --silent --output /tmp/admin-logged-out.json --write-out '%{http_code}' --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state)
           test "$LOGGED_OUT" = "401"
 
