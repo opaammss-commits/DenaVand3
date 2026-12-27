@@ -37,6 +37,7 @@ async function loadState(connection) {
   const [orders] = await connection.execute(
     'SELECT order_number, status, grand_total, customer_snapshot, shipping_snapshot, created_at FROM orders ORDER BY created_at DESC LIMIT 500'
   );
+  const [customRows] = await connection.execute('SELECT id, status, request_data, created_at FROM custom_requests ORDER BY created_at DESC LIMIT 500');
   const [customers] = await connection.execute(
     `SELECT c.id, c.name, c.email, c.phone, c.created_at,
       COUNT(o.id) AS orders_count, COALESCE(SUM(o.grand_total), 0) AS spent,
@@ -68,6 +69,13 @@ async function loadState(connection) {
       date: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''
     };
   });
+  state.denavand_custom_requests = customRows.map((row) => ({
+    ...parseJson(row.request_data, {}),
+    id: String(row.id),
+    status: row.status,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : ''
+  }));
+  state.denavand_discount_campaigns = state.denavand_discount_campaigns || [];
   state.denavand_customers = customers.map((row) => ({
     id: row.id,
     name: row.name,
@@ -181,6 +189,15 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
           'INSERT INTO journal_items (id, slug, title, status, published_at, payload) VALUES (?, ?, ?, ?, ?, ?)',
           [String(article.id), slug, String(article.title).slice(0, 255), status, status === 'published' ? new Date() : null, JSON.stringify(article)]
         );
+      }
+    }
+    if (Array.isArray(req.body.data.denavand_custom_requests)) {
+      const requestIds = req.body.data.denavand_custom_requests.map((item) => String(item?.id || '')).filter((id) => /^\\d+$/.test(id));
+      if (requestIds.length) {
+        const placeholders = requestIds.map(() => '?').join(',');
+        await connection.execute(`DELETE FROM custom_requests WHERE id NOT IN (${placeholders})`, requestIds);
+      } else {
+        await connection.execute('DELETE FROM custom_requests');
       }
     }
     if (Array.isArray(req.body.data.denavand_orders)) {
