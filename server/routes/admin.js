@@ -73,7 +73,8 @@ async function loadState(connection) {
     ...parseJson(row.request_data, {}),
     id: String(row.id),
     status: row.status,
-    createdAt: row.created_at ? new Date(row.created_at).toISOString() : ''
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : '',
+    date: row.created_at ? new Date(row.created_at).toLocaleDateString('fa-IR') : ''
   }));
   state.denavand_discount_campaigns = state.denavand_discount_campaigns || [];
   state.denavand_customers = customers.map((row) => ({
