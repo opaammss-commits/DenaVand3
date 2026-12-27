@@ -1,4 +1,6 @@
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const MAX_JSON_DEPTH = 32;
 
 function isSameOriginRequest(req) {
   const origin = req.get('origin');
@@ -10,7 +12,7 @@ function isSameOriginRequest(req) {
       return false;
     }
   }
-  return req.get('sec-fetch-site') !== 'cross-site';
+  return req.get('sec-fetch-site') === 'same-origin';
 }
 
 export function apiSecurityMiddleware(req, res, next) {
@@ -37,5 +39,25 @@ export function apiSecurityMiddleware(req, res, next) {
     }
   }
 
+  return next();
+}
+
+export function rejectUnsafeJsonKeys(req, res, next) {
+  if (!req.body || typeof req.body !== 'object') return next();
+  const stack = [{ value: req.body, depth: 0 }];
+  while (stack.length) {
+    const { value, depth } = stack.pop();
+    if (depth > MAX_JSON_DEPTH) return res.status(400).json({ error: 'JSON_NESTING_LIMIT_EXCEEDED' });
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item && typeof item === 'object') stack.push({ value: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (BLOCKED_KEYS.has(key)) return res.status(400).json({ error: 'UNSAFE_JSON_KEY' });
+      if (child && typeof child === 'object') stack.push({ value: child, depth: depth + 1 });
+    }
+  }
   return next();
 }
