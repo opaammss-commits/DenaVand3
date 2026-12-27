@@ -1666,7 +1666,7 @@ function renderMediaSection(el) {
     <div class="media-grid">
       ${MEDIA_LIBRARY.map((m) => `
         <div class="media-card">
-          <div class="media-card-img"><img src="${m.path}" alt="${escapeHTML(m.name)}" referrerpolicy="no-referrer" /></div>
+          <div class="media-card-img">${sanitizeSafeImgSrc(m.path) ? `<img src="${escapeHTML(sanitizeSafeImgSrc(m.path))}" alt="${escapeHTML(m.name)}" referrerpolicy="no-referrer" />` : '<span class="text-muted">پیش‌نمایش نامعتبر</span>'}</div>
           <div class="media-card-meta">
             <strong style="display:block;color:var(--text-heading);margin-bottom:4px;">${escapeHTML(m.name)}</strong>
             <div style="display:flex;justify-content:space-between;align-items:center;">
