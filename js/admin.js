@@ -1270,6 +1270,13 @@ function renderCategoriesSection(el) {
     b.addEventListener('click', () => {
       const target = Store.getCategories().find((c) => c.id === b.dataset.delCat);
       if (!target) return;
+      const linkedProducts = Store.getProducts().filter((product) =>
+        product.category === target.id || product.category === target.slug || product.categoryId === target.id
+      );
+      if (linkedProducts.length) {
+        showToast('ابتدا دسته‌بندی محصولات مرتبط را تغییر دهید؛ این دسته هنوز محصول فعال دارد.', 'error');
+        return;
+      }
       openAdminModal(`
         <h3 style="font-size:1.05rem;margin-bottom:0.65rem;">حذف دسته‌بندی «${escapeHTML(target.name)}»</h3>
         <p style="font-size:0.84rem;color:var(--text-secondary);margin-bottom:0.9rem;">برای جلوگیری از لینک شکسته (404)، می‌توانید یک ریدایرکت ۳۰۱ به صفحه دسته‌بندی‌ها ایجاد کنید.</p>
