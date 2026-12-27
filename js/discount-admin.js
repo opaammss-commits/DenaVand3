@@ -337,7 +337,7 @@ function renderOverviewTab(body, rootEl, ctx) {
     </div>
 
     <div class="notice-bar" style="font-size:0.8rem;">
-      یادداشت معماری: این نسخه در محیط فرانت‌اند Vite ذخیره می‌شود و از مخزن <strong>Store (localStorage)</strong> استفاده می‌کند. تمامی اعتبارسنجی‌ها و محاسبات در ماژول مستقل <code>/js/discount-engine.js</code> پیاده‌سازی شده‌اند تا هنگام اتصال به سرور PHP/MySQL یا Node/Express بدون تغییر ساختار رابط کاربری به سمت سرور منتقل شوند.
+      یادداشت معماری: تنظیمات این بخش از طریق مخزن Store به سرور و پایگاه داده MySQL ذخیره می‌شوند. محاسبات تخفیف در ماژول مستقل <code>/js/discount-engine.js</code> انجام می‌شوند؛ اعتبارسنجی نهایی سفارش و تخفیف سمت سرور در مرحله بعدی امنیت و سفارش‌ها تکمیل خواهد شد.
     </div>`;
 
   body.querySelectorAll('[data-dm-go]').forEach((btn) => {

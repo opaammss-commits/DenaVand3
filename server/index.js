@@ -5,16 +5,33 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './db/pool.js';
 import healthRouter from './routes/health.js';
 import catalogRouter from './routes/catalog.js';
+import adminRouter from './routes/admin.js';
+import { createAdminAuthRouter } from './auth/admin-auth.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(currentDir, '..');
+const proxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || '0', 10);
+if (Number.isInteger(proxyHops) && proxyHops > 0 && proxyHops <= 5) app.set('trust proxy', proxyHops);
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '1mb' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+app.use(express.json({ limit: '6mb' }));
 app.use('/api/health', healthRouter);
 app.use('/api/v1', catalogRouter);
+app.use('/api/admin', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+app.use('/api/admin', createAdminAuthRouter());
+app.use('/api/admin', adminRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API_ROUTE_NOT_FOUND' });
@@ -31,7 +48,8 @@ app.use((error, _req, res, _next) => {
   // Keep internal database and stack details out of public responses.
   console.error('[api-error]', error);
   if (res.headersSent) return;
-  res.status(500).json({ error: 'INTERNAL_SERVER_ERROR' });
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
+  res.status(status).json({ error: status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_SERVER_ERROR' });
 });
 
 const server = app.listen(port, '0.0.0.0', () => {

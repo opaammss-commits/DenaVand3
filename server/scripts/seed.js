@@ -2,6 +2,7 @@ import 'dotenv/config';
 import mysql from 'mysql2/promise';
 import { INITIAL_PRODUCTS } from '../../data/products.js';
 import { INITIAL_CATEGORIES } from '../../data/categories.js';
+import { INITIAL_JOURNAL } from '../../data/journal.js';
 import { getDatabaseConfig } from '../db/config.js';
 
 const pool = mysql.createPool(getDatabaseConfig({ connectionLimit: 2 }));
@@ -50,8 +51,18 @@ try {
     );
   }
 
+  for (const article of INITIAL_JOURNAL) {
+    await connection.execute(
+      `INSERT INTO journal_items (id, slug, title, status, published_at, payload)
+       VALUES (?, ?, ?, 'published', NOW(), ?)
+       ON DUPLICATE KEY UPDATE slug=VALUES(slug), title=VALUES(title), status='published',
+       published_at=VALUES(published_at), payload=VALUES(payload)`,
+      [article.id, article.slug, article.title, JSON.stringify(article)]
+    );
+  }
+
   await connection.commit();
-  console.log(`Seeded ${INITIAL_CATEGORIES.length} categories and ${INITIAL_PRODUCTS.length} products.`);
+  console.log(`Seeded ${INITIAL_CATEGORIES.length} categories, ${INITIAL_PRODUCTS.length} products and ${INITIAL_JOURNAL.length} journal articles.`);
 } catch (error) {
   await connection.rollback();
   throw error;

@@ -1,14 +1,16 @@
 /**
  * DENAVAND — Complete Independent Admin Dashboard (13 Sections)
- * SaaS-style layout, clearly labeled demo data, real localStorage CRUD ready for PHP/MySQL.
+ * SaaS-style dashboard backed by authenticated server state and MySQL persistence.
  */
 
 import { Store } from './storage.js';
+import { startAdminAuth } from './admin-auth-ui.js';
+import { logoutAdmin } from './admin-api.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
 import { MATERIALS } from '../data/products.js';
-import { DEMO_CUSTOMERS, DEMO_SALES_MONTHLY, DEFAULT_CUSTOMIZE_BTN_CONFIG, CUSTOMIZE_BTN_PRESETS, DEFAULT_TRUST_MODAL_CONFIG } from '../data/admin-demo.js';
+import { DEMO_SALES_MONTHLY, DEFAULT_CUSTOMIZE_BTN_CONFIG, CUSTOMIZE_BTN_PRESETS, DEFAULT_TRUST_MODAL_CONFIG } from '../data/admin-demo.js';
 import { escapeHTML, formatToman, getEstimatedShippingDate, getProductLeadDays, renderMedia, renderTrustModalHTML, sanitizeSafeImgSrc, showToast, toPersianDigits } from './utils.js';
 import { renderThemeEditor } from './theme-editor.js';
 import { renderAdvancedDiscountsSection } from './discount-admin.js';
@@ -92,6 +94,7 @@ function mountAdmin() {
               ${['dark', 'light', 'dim'].map((m) => `<option value="${m}" ${m === mode ? 'selected' : ''}>تم: ${THEME_LABELS[m]}</option>`).join('')}
             </select>
             <a href="/index.html" class="btn btn-secondary btn-sm header-hide-xs">بازگشت به سایت</a>
+            <button type="button" class="btn btn-outline btn-sm" id="admin-logout">خروج امن</button>
           </div>
         </header>
 
@@ -127,6 +130,12 @@ function mountAdmin() {
   });
 
   document.getElementById('admin-modal-close')?.addEventListener('click', closeAdminModal);
+
+  document.getElementById('admin-logout')?.addEventListener('click', async () => {
+    try { await logoutAdmin(); } catch { /* The session may already have expired. */ }
+    Store.disableRemoteAdmin();
+    startAdminAuth(mountAdmin);
+  });
 
   document.getElementById('admin-quick-theme')?.addEventListener('change', (e) => {
     setThemeMode(e.target.value);
@@ -193,19 +202,19 @@ function renderOverview(el) {
 
   el.innerHTML = `
     <div class="notice-bar" style="margin-bottom:1.25rem;">
-      توجه: آمارها و سفارش‌های زیر داده‌های نمونه نمایشی برای بررسی ساختار داشبورد هستند. تغییرات محصولات، دسته‌ها، صفحه اصلی و سه تم در مرورگر ذخیره می‌شوند.
+      آمار محصولات، موجودی، سفارش‌ها و مشتریان از پایگاه داده دریافت می‌شوند. نمودار شش‌ماهه تا زمان ثبت داده‌های تحلیلی واقعی به‌صورت نمونه نمایش داده می‌شود.
     </div>
 
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-label">مجموع محصولات</div><div class="kpi-value">${toPersianDigits(products.length)}</div><div class="kpi-sub">${toPersianDigits(products.filter((p) => p.available).length)} محصول موجود</div></div>
-      <div class="kpi-card"><div class="kpi-label">کل سفارش‌ها (نمونه)</div><div class="kpi-value">${toPersianDigits(orders.length)}</div><div class="kpi-sub">در وضعیت‌های فعال و تکمیل‌شده</div></div>
-      <div class="kpi-card"><div class="kpi-label">جمع فروش نمایشی</div><div class="kpi-value" style="font-size:1.2rem;">${formatToman(totalSales)}</div><div class="kpi-sub">بر اساس سفارش‌های نمونه</div></div>
+      <div class="kpi-card"><div class="kpi-label">کل سفارش‌ها</div><div class="kpi-value">${toPersianDigits(orders.length)}</div><div class="kpi-sub">در وضعیت‌های فعال و تکمیل‌شده</div></div>
+      <div class="kpi-card"><div class="kpi-label">جمع فروش ثبت‌شده</div><div class="kpi-value" style="font-size:1.2rem;">${formatToman(totalSales)}</div><div class="kpi-sub">بر اساس سفارش‌های ثبت‌شده</div></div>
       <div class="kpi-card"><div class="kpi-label">کالاهای کم‌موجود</div><div class="kpi-value text-warning">${toPersianDigits(lowStock.length)}</div><div class="kpi-sub">موجودی ۵ عدد یا کمتر</div></div>
     </div>
 
     <div class="admin-grid-2">
       <div class="panel">
-        <h3 style="font-size:1rem;margin-bottom:0.5rem;">نمودار سفارش‌های ۶ ماهه (نمونه)</h3>
+        <h3 style="font-size:1rem;margin-bottom:0.5rem;">نمودار سفارش‌های ۶ ماهه (نمونه تحلیلی)</h3>
         <div class="chart-bars">
           ${DEMO_SALES_MONTHLY.map((m) => `
             <div class="chart-col">
@@ -229,7 +238,7 @@ function renderOverview(el) {
     </div>
 
     <div class="panel">
-      <h3 style="font-size:1rem;margin-bottom:1rem;">آخرین سفارش‌ها (نمونه)</h3>
+      <h3 style="font-size:1rem;margin-bottom:1rem;">آخرین سفارش‌ها</h3>
       <div class="table-wrap">
         <table class="admin-table">
           <thead><tr><th>شماره</th><th>مشتری</th><th>شهر</th><th>تاریخ</th><th>مبلغ</th><th>وضعیت</th></tr></thead>
@@ -1328,19 +1337,20 @@ function renderOrdersSection(el) {
       const [status, statusKey] = e.target.value.split('|');
       const next = Store.getOrders().map((o) => (o.id === sel.dataset.orderStatus ? { ...o, status, statusKey } : o));
       Store.setOrders(next);
-      showToast('وضعیت سفارش نمونه به‌روزرسانی شد.', 'success');
+      showToast('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.', 'success');
     })
   );
 }
 
 function renderCustomersSection(el) {
+  const customers = Store.getCustomers();
   el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">داده‌های مشتریان در این بخش کاملاً نمایشی است.</div>
+    <div class="notice-bar" style="margin-bottom:1rem;">اطلاعات مشتریان از پایگاه داده دریافت می‌شود؛ ویرایش حساب مشتری در این مرحله غیرفعال است.</div>
     <div class="table-wrap">
       <table class="admin-table">
         <thead><tr><th>نام</th><th>ایمیل</th><th>شهر</th><th>سفارش‌ها</th><th>جمع خرید</th><th>عضویت</th></tr></thead>
         <tbody>
-          ${DEMO_CUSTOMERS.map((c) => `
+          ${customers.map((c) => `
             <tr>
               <td><strong>${escapeHTML(c.name)}</strong></td>
               <td class="mono">${escapeHTML(c.email)}</td>
@@ -1598,7 +1608,7 @@ function renderReportsSection(el) {
   const products = Store.getProducts();
   const cats = Store.getCategories();
   el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">گزارش‌های زیر بر اساس موجودی فعلی کاتالوگ و داده‌های نمونه محاسبه شده‌اند.</div>
+    <div class="notice-bar" style="margin-bottom:1rem;">این گزارش‌ها از محصولات و دسته‌بندی‌های ذخیره‌شده در پایگاه داده محاسبه شده‌اند.</div>
     <div class="table-wrap">
       <table class="admin-table">
         <thead><tr><th>دسته‌بندی</th><th>تعداد محصول</th><th>میانگین قیمت</th><th>مجموع موجودی</th></tr></thead>
@@ -2031,4 +2041,4 @@ function renderTrustModalSection(el) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', mountAdmin);
+document.addEventListener('DOMContentLoaded', () => startAdminAuth(mountAdmin));
