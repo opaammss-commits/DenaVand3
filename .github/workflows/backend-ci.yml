@@ -70,7 +70,7 @@ jobs:
       - name: Enforce browser storage boundary
         run: |
           if grep -R -n 'localStorage' js --include='*.js' --exclude='storage.js'; then exit 1; fi
-          test "$(grep -o 'localStorage\\.' js/storage.js | wc -l)" -eq 2
+          test "$(grep -o 'localStorage[.]' js/storage.js | wc -l)" -eq 2
       - name: Verify API and MySQL integration
         shell: bash
         run: |
