@@ -139,7 +139,8 @@ export const Store = {
   clearSearchHistory: () => writeJSON(KEYS.SEARCH_HISTORY, []),
 
   // Orders & Coupons (Demo)
-  getOrders: () => readAdmin(KEYS.ORDERS, DEMO_ORDERS),
+  getOrders: () => readAdmin(KEYS.ORDERS, []),
+  getCustomers: () => readAdmin('denavand_customers', []),
   setOrders: (orders) => writeAdmin(KEYS.ORDERS, orders),
   getCoupons: () => readAdmin(KEYS.COUPONS, DEMO_COUPONS),
   setCoupons: (coupons) => writeAdmin(KEYS.COUPONS, coupons),
