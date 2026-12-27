@@ -280,7 +280,7 @@ export function renderMedia(item, alt = '') {
   if (safeImage) {
     return `<img src="${escapeHTML(safeImage)}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" />`;
   }
-  return renderProductArtSVG(item?.artPreset || 'column-study', safeAlt);
+  return renderProductArtSVG(item?.artPreset || 'column-study', alt || item?.title || 'اثر دِناوند');
 }
 
 export function sanitizeSafeHref(raw) {
