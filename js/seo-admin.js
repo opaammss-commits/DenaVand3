@@ -7,7 +7,7 @@
 
 import { Store } from './storage.js';
 import { ICONS } from './icons.js';
-import { escapeHTML, showToast, toPersianDigits } from './utils.js';
+import { escapeHTML, sanitizeSafeImgSrc, showToast, toPersianDigits } from './utils.js';
 import {
   DEFAULT_SEO_SETTINGS,
   analyzeSeoEntity,
@@ -813,7 +813,7 @@ function renderImagesTab(body, rootEl, ctx) {
         <tbody>
           ${filtered.map((r) => `
             <tr>
-              <td><img src="${escapeHTML(r.src)}" alt="${escapeHTML(r.alt || r.label)}" class="table-thumb" referrerpolicy="no-referrer" /></td>
+              <td>${sanitizeSafeImgSrc(r.src) ? `<img src="${escapeHTML(sanitizeSafeImgSrc(r.src))}" alt="${escapeHTML(r.alt || r.label)}" class="table-thumb" referrerpolicy="no-referrer" />` : '—'}</td>
               <td style="font-size:0.8rem;"><strong>${escapeHTML(r.label)}</strong></td>
               <td><input type="text" class="input" data-alt-inp="${escapeHTML(r.key)}" value="${escapeHTML(r.alt)}" placeholder="توضیح دقیق و فارسی تصویر..." /></td>
               <td><button type="button" class="btn btn-primary btn-sm" data-alt-save="${escapeHTML(r.key)}">ذخیره</button></td>
