@@ -11,7 +11,7 @@ if (sanitizeSafeHref('javascript:alert(1)') !== '' ||
   throw new Error('Unsafe URL scheme passed the HTML URL allowlist');
 }
 const rendered = renderMedia({ image: 'javascript:alert(1)', title: payload }, payload);
-if (rendered.includes('javascript:') || rendered.includes('onerror=alert(1)')) {
+if (rendered.includes('javascript:') || rendered.includes('<img src=x') || rendered.includes('<script') || !rendered.includes('&lt;img')) {
   throw new Error('Unsafe image URL or unescaped alt text reached rendered HTML');
 }
 const safe = renderMedia({ image: '/uploads/product.webp', title: 'Safe product' }, 'Safe product');
