@@ -977,7 +977,7 @@ function renderProductsSection(el) {
   el.querySelectorAll('[data-del-prod]').forEach((b) =>
     b.addEventListener('click', () => {
       Store.setProducts(Store.getProducts().filter((p) => p.id !== b.dataset.delProd));
-      showToast('محصول حذف شد.', 'info');
+      showToast('محصول از فروشگاه غیرفعال شد و سابقه آن حفظ شد.', 'info');
       renderProductsSection(el);
     })
   );
@@ -1294,7 +1294,7 @@ function renderCategoriesSection(el) {
         }
         Store.setCategories(Store.getCategories().filter((c) => c.id !== target.id));
         closeAdminModal();
-        showToast('دسته‌بندی حذف شد.', 'info');
+        showToast('دسته‌بندی از فروشگاه غیرفعال شد و سابقه آن حفظ شد.', 'info');
         renderCategoriesSection(el);
       });
     })
@@ -1304,10 +1304,11 @@ function renderCategoriesSection(el) {
 function renderOrdersSection(el) {
   const orders = Store.getOrders();
   const statuses = [
-    { label: 'در حال آماده‌سازی', key: 'warning' },
-    { label: 'ارسال شده', key: 'info' },
-    { label: 'تحویل شده', key: 'success' },
-    { label: 'لغو شده', key: 'error' }
+    { code: 'pending', label: 'در انتظار پرداخت', key: 'info' },
+    { code: 'processing', label: 'در حال آماده‌سازی', key: 'warning' },
+    { code: 'shipped', label: 'ارسال شده', key: 'info' },
+    { code: 'delivered', label: 'تحویل شده', key: 'success' },
+    { code: 'cancelled', label: 'لغو شده', key: 'error' }
   ];
 
   el.innerHTML = `
@@ -1324,7 +1325,7 @@ function renderOrdersSection(el) {
               <td class="tabular">${formatToman(o.total)}</td>
               <td><button type="button" class="btn btn-ghost btn-sm" data-order-details="${escapeHTML(o.id)}">جزئیات</button>
                 <select class="select" data-order-status="${escapeHTML(o.id)}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
-                  ${statuses.map((s) => `<option value="${s.label}|${s.key}" ${o.status === s.label ? 'selected' : ''}>${s.label}</option>`).join('')}
+                  ${statuses.map((s) => `<option value="${s.code}" ${o.statusCode === s.code ? 'selected' : ''}>${s.label}</option>`).join('')}
                 </select>
               </td>
             </tr>`).join('')}
@@ -1351,14 +1352,21 @@ function renderOrdersSection(el) {
     } catch { showToast('جزئیات سفارش دریافت نشد.', 'error'); }
     finally { button.disabled = false; }
   }));
-  el.querySelectorAll('[data-order-status]').forEach((sel) =>
-    sel.addEventListener('change', (e) => {
-      const [status, statusKey] = e.target.value.split('|');
-      const next = Store.getOrders().map((o) => (o.id === sel.dataset.orderStatus ? { ...o, status, statusKey } : o));
-      Store.setOrders(next);
-      showToast('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.', 'success');
-    })
-  );
+  el.querySelectorAll('[data-order-status]').forEach((sel) => {
+    sel.dataset.previousStatus = sel.value;
+    sel.addEventListener('change', async () => {
+      const previous = sel.dataset.previousStatus;
+      sel.disabled = true;
+      try {
+        await updateAdminResource('/api/admin/orders/' + encodeURIComponent(sel.dataset.orderStatus), { status: sel.value });
+        sel.dataset.previousStatus = sel.value;
+        showToast('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.', 'success');
+      } catch {
+        sel.value = previous;
+        showToast('به‌روزرسانی وضعیت سفارش انجام نشد.', 'error');
+      } finally { sel.disabled = false; }
+    });
+  });
 }
 
 function renderCustomersSection(el) {
