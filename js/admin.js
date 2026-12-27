@@ -1,6 +1,6 @@
 /**
  * DENAVAND — Complete Independent Admin Dashboard (13 Sections)
- * SaaS-style layout, clearly labeled demo data, real localStorage CRUD ready for PHP/MySQL.
+ * SaaS-style dashboard backed by authenticated server state and MySQL persistence.
  */
 
 import { Store } from './storage.js';
@@ -10,7 +10,7 @@ import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from '
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
 import { MATERIALS } from '../data/products.js';
-import { DEMO_CUSTOMERS, DEMO_SALES_MONTHLY, DEFAULT_CUSTOMIZE_BTN_CONFIG, CUSTOMIZE_BTN_PRESETS, DEFAULT_TRUST_MODAL_CONFIG } from '../data/admin-demo.js';
+import { DEMO_SALES_MONTHLY, DEFAULT_CUSTOMIZE_BTN_CONFIG, CUSTOMIZE_BTN_PRESETS, DEFAULT_TRUST_MODAL_CONFIG } from '../data/admin-demo.js';
 import { escapeHTML, formatToman, getEstimatedShippingDate, getProductLeadDays, renderMedia, renderTrustModalHTML, sanitizeSafeImgSrc, showToast, toPersianDigits } from './utils.js';
 import { renderThemeEditor } from './theme-editor.js';
 import { renderAdvancedDiscountsSection } from './discount-admin.js';
