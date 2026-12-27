@@ -39,6 +39,14 @@ const malformedJson = await status('/api/customer/login', {
 assert(malformedJson.status === 400 && malformedJson.body.error === 'INVALID_JSON',
   'Malformed JSON did not return a safe 400 response');
 
+const oversizedBody = await status('/api/customer/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ padding: 'a'.repeat(6 * 1024 * 1024) })
+});
+assert(oversizedBody.status === 413 && oversizedBody.body.error === 'REQUEST_BODY_TOO_LARGE',
+  'Oversized JSON body did not return a safe 413 response');
+
 const invalidLimit = await status('/api/v1/products?limit=20abc');
 assert(invalidLimit.status === 400, 'Malformed catalog limit was accepted');
 
