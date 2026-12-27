@@ -59,7 +59,7 @@ jobs:
           const hash = scryptSync(password, salt, 64).toString('hex');
           const sessionSecret = randomBytes(48).toString('hex');
           fs.appendFileSync(process.env.GITHUB_ENV,
-            `ADMIN_PASSWORD=${password}\\nADMIN_PASSWORD_HASH=${salt}:${hash}\\nADMIN_SESSION_SECRET=${sessionSecret}\\n`);
+            `ADMIN_PASSWORD=${password}\nADMIN_PASSWORD_HASH=${salt}:${hash}\nADMIN_SESSION_SECRET=${sessionSecret}\n`);
           NODE
       - run: npm install
       - run: npm run db:migrate
