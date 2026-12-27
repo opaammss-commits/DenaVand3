@@ -38,6 +38,18 @@ Responses use a `{ "data": ... }` envelope except health and error responses.
 4. If the Node app is behind a trusted reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of trusted proxy hops (commonly `1`); never enable proxy trust without knowing the hosting topology.
 5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS.
 
+### Server-side admin roles and permissions
+
+Set `ADMIN_ROLE` in the server environment. It defaults to `owner`; unknown role names fail closed and prevent admin login.
+
+| Role | Server-enforced permissions |
+| --- | --- |
+| `owner` | Full admin access |
+| `customer_support` | Read/write customer records; read orders |
+| `order_manager` | Read customers; read/update orders |
+
+Permissions are checked by Express middleware on every protected API request; hiding dashboard controls is not an authorization boundary. The broad `/api/admin/state` endpoint contains mixed settings and business data, so it is owner-only until narrower resource APIs replace it. Catalog/CMS changes also remain owner-only for the same reason. The current deployment still uses one configured admin credential; separate admin identities and per-user role assignment are not part of this change. Existing signed sessions retain their issued role until their 30-minute expiry.
+
 Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer records can be managed through authenticated admin APIs.
 
 ## Local development

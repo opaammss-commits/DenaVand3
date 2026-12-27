@@ -35,6 +35,10 @@ const csrf = registration.payload.csrfToken;
 const session = await request('/api/customer/session', { cookie });
 assert(session.response.ok && session.payload.customer.phone === phone, 'Customer session restore failed');
 
+const customerCannotAccessAdmin = await request('/api/admin/state', { cookie });
+assert(customerCannotAccessAdmin.response.status === 401,
+  'A customer session was incorrectly accepted by an admin API');
+
 const badCsrf = await request('/api/customer/logout', { method: 'POST', cookie, csrf: 'invalid-token' });
 assert(badCsrf.response.status === 403, 'Customer logout accepted an invalid CSRF token');
 

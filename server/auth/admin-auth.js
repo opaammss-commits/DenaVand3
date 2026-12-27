@@ -7,6 +7,29 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 8;
 const attempts = new Map();
 
+// Permissions are enforced by the API, never by frontend visibility.
+// The legacy admin identity defaults to owner until a narrower role is configured.
+export const ADMIN_ROLE_PERMISSIONS = Object.freeze({
+  owner: Object.freeze(['*']),
+  customer_support: Object.freeze(['customers:read', 'customers:write', 'orders:read']),
+  order_manager: Object.freeze(['customers:read', 'orders:read', 'orders:write'])
+});
+
+export function getAdminRole() {
+  const role = (process.env.ADMIN_ROLE || 'owner').trim().toLowerCase();
+  return Object.hasOwn(ADMIN_ROLE_PERMISSIONS, role) ? role : null;
+}
+
+export function getAdminPermissions(role) {
+  const permissions = ADMIN_ROLE_PERMISSIONS[role];
+  return permissions ? [...permissions] : [];
+}
+
+export function hasAdminPermission(role, permission) {
+  const permissions = ADMIN_ROLE_PERMISSIONS[role];
+  return Boolean(permissions && (permissions.includes('*') || permissions.includes(permission)));
+}
+
 function secret() {
   const value = process.env.ADMIN_SESSION_SECRET || '';
   if (value.length < 48) throw new Error('ADMIN_SESSION_SECRET must contain at least 48 characters.');
@@ -35,10 +58,11 @@ function sign(value) {
   return createHmac('sha256', secret()).update(value).digest('base64url');
 }
 
-function issueSession() {
+function issueSession(role) {
   const now = Math.floor(Date.now() / 1000);
   const payload = {
     sub: 'admin',
+    role,
     iat: now,
     exp: now + SESSION_TTL_SECONDS,
     csrf: randomBytes(32).toString('base64url')
@@ -59,7 +83,8 @@ export function getAdminSession(req) {
     if (!encoded || !signature || !safeEqual(sign(encoded), signature)) return null;
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.sub !== 'admin' || !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp) ||
+    if (payload.sub !== 'admin' || !Object.hasOwn(ADMIN_ROLE_PERMISSIONS, payload.role) ||
+        !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp) ||
         payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat ||
         payload.exp - payload.iat > SESSION_TTL_SECONDS) return null;
     return payload;
@@ -75,6 +100,20 @@ export function requireAdmin(req, res, next) {
   next();
 }
 
+export function requireAdminPermission(permission) {
+  return (req, res, next) => {
+    if (!req.adminSession) {
+      const session = getAdminSession(req);
+      if (!session) return res.status(401).json({ error: 'ADMIN_AUTH_REQUIRED' });
+      req.adminSession = session;
+    }
+    if (!hasAdminPermission(req.adminSession.role, permission)) {
+      return res.status(403).json({ error: 'ADMIN_PERMISSION_DENIED' });
+    }
+    return next();
+  };
+}
+
 export function requireAdminCsrf(req, res, next) {
   if (!req.adminSession || !safeEqual(req.get('x-csrf-token') || '', req.adminSession.csrf || '')) {
     return res.status(403).json({ error: 'CSRF_VALIDATION_FAILED' });
@@ -87,7 +126,12 @@ export function createAdminAuthRouter() {
 
   router.get('/session', requireAdmin, (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ authenticated: true, csrfToken: req.adminSession.csrf });
+    res.json({
+      authenticated: true,
+      role: req.adminSession.role,
+      permissions: getAdminPermissions(req.adminSession.role),
+      csrfToken: req.adminSession.csrf
+    });
   });
 
   router.post('/login', (req, res) => {
@@ -100,7 +144,9 @@ export function createAdminAuthRouter() {
         return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
       }
     }
-    if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD_HASH || (process.env.ADMIN_SESSION_SECRET || '').length < 48) {
+    const role = getAdminRole();
+    if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD_HASH ||
+        (process.env.ADMIN_SESSION_SECRET || '').length < 48 || !role) {
       return res.status(503).json({ error: 'ADMIN_AUTH_NOT_CONFIGURED' });
     }
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
@@ -125,11 +171,16 @@ export function createAdminAuthRouter() {
     }
 
     attempts.delete(ip);
-    const { token, payload } = issueSession();
+    const { token, payload } = issueSession(role);
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     res.set('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}${secure}`);
     res.set('Cache-Control', 'no-store');
-    return res.json({ authenticated: true, csrfToken: payload.csrf });
+    return res.json({
+      authenticated: true,
+      role: payload.role,
+      permissions: getAdminPermissions(payload.role),
+      csrfToken: payload.csrf
+    });
   });
 
   router.post('/logout', requireAdmin, requireAdminCsrf, (_req, res) => {
