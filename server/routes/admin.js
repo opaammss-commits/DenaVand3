@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { requireAdmin, requireAdminCsrf } from '../auth/admin-auth.js';
+import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
@@ -184,7 +184,7 @@ async function saveCatalog(connection, state) {
   }
 }
 
-router.get('/state', requireAdmin, async (_req, res, next) => {
+router.get('/state', requireAdmin, requireAdminPermission('admin:state:read'), async (_req, res, next) => {
   try {
     const state = await loadState(pool);
     res.set('Cache-Control', 'no-store');
@@ -192,7 +192,7 @@ router.get('/state', requireAdmin, async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+router.put('/state', requireAdmin, requireAdminPermission('admin:state:write'), requireAdminCsrf, async (req, res, next) => {
   const serialized = JSON.stringify(req.body?.data);
   if (!req.body?.data || typeof req.body.data !== 'object' || Array.isArray(req.body.data) ||
       Buffer.byteLength(serialized || '') > MAX_STATE_BYTES) {
