@@ -1,7 +1,7 @@
 /**
  * DENAVAND — Storage Repository
  * Admin data uses the authenticated server/MySQL adapter when the admin session is active.
- * Shopper preferences and cart state remain browser-local until their own integration stage.
+ * Business data is server-owned; only non-authoritative, short-lived UI preferences use browser storage.
  *
  * NOTE: Never use localStorage for real authentication tokens or payment data.
  */
