@@ -19,14 +19,14 @@ jobs:
       mysql:
         image: mysql:8.4
         env:
-          MYSQL_ROOT_PASSWORD: root-ci-password
+          MYSQL_ROOT_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-root-ci
           MYSQL_DATABASE: denavand_test
           MYSQL_USER: denavand_ci
-          MYSQL_PASSWORD: ci-only-password
+          MYSQL_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-db-ci
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot-ci-password"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -p${{ github.run_id }}-${{ github.run_attempt }}-root-ci"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=12
@@ -37,18 +37,30 @@ jobs:
       DB_PORT: 3306
       DB_NAME: denavand_test
       DB_USER: denavand_ci
-      DB_PASSWORD: ci-only-password
+      DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-db-ci
       DB_CONNECTION_LIMIT: 3
       DB_SSL: 'true'
       DB_SSL_REJECT_UNAUTHORIZED: 'false'
       ADMIN_USERNAME: ci-admin
-      ADMIN_PASSWORD_HASH: '0123456789abcdef0123456789abcdef:b93f4b9cd5e089c6caf4815f83f2c48d43c41c936f5c6f9c2d8d0d6c3278949aa6ac408f8ab8de6c911ad99b954a1d71a6701e1f5e808b30a57a99e3c8c091f8'
-      ADMIN_SESSION_SECRET: 'ci-only-session-secret-never-use-in-production-0123456789abcdef'
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Generate ephemeral CI admin credentials
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomBytes, scryptSync } from 'node:crypto';
+          import fs from 'node:fs';
+          const password = randomBytes(32).toString('base64url');
+          const salt = randomBytes(16).toString('hex');
+          const hash = scryptSync(password, salt, 64).toString('hex');
+          const sessionSecret = randomBytes(48).toString('hex');
+          fs.appendFileSync(process.env.GITHUB_ENV,
+            `ADMIN_PASSWORD=${password}\\nADMIN_PASSWORD_HASH=${salt}:${hash}\\nADMIN_SESSION_SECRET=${sessionSecret}\\n`);
+          NODE
       - run: npm install
       - run: npm run db:migrate
       - run: npm run db:seed
@@ -97,7 +109,8 @@ jobs:
           test "$CUSTOM_STATUS" = "201"
           ADMIN_STATUS=$(curl --silent --output /tmp/admin-state.json --write-out '%{http_code}' http://127.0.0.1:3210/api/admin/state)
           test "$ADMIN_STATUS" = "401"
-          curl --silent --show-error --fail --cookie-jar /tmp/admin-cookies -H 'Content-Type: application/json' --data '{"username":"ci-admin","password":"CI-only-admin-password-2026!"}' http://127.0.0.1:3210/api/admin/login > /tmp/admin-login.json
+          LOGIN_PAYLOAD=$(node --input-type=module -e "process.stdout.write(JSON.stringify({username:process.env.ADMIN_USERNAME,password:process.env.ADMIN_PASSWORD}))")
+          curl --silent --show-error --fail --cookie-jar /tmp/admin-cookies -H 'Content-Type: application/json' --data "$LOGIN_PAYLOAD" http://127.0.0.1:3210/api/admin/login > /tmp/admin-login.json
           CSRF_TOKEN=$(node --input-type=module -e "import fs from 'node:fs'; process.stdout.write(JSON.parse(fs.readFileSync('/tmp/admin-login.json','utf8')).csrfToken)")
           node server/scripts/admin-crud-smoke.js
 
