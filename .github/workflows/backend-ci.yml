@@ -76,6 +76,7 @@ jobs:
           node --input-type=module -e "import fs from 'node:fs'; const h=JSON.parse(fs.readFileSync('/tmp/health.json','utf8')); if(h.status!=='ok'||h.database!=='connected') process.exit(1);"
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/products > /tmp/products.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/categories > /tmp/categories.json
+          curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/journal > /tmp/journal.json
           ADMIN_STATUS=$(curl --silent --output /tmp/admin-state.json --write-out '%{http_code}' http://127.0.0.1:3210/api/admin/state)
           test "$ADMIN_STATUS" = "401"
           curl --silent --show-error --fail --cookie-jar /tmp/admin-cookies -H 'Content-Type: application/json' --data '{"username":"ci-admin","password":"CI-only-admin-password-2026!"}' http://127.0.0.1:3210/api/admin/login > /tmp/admin-login.json
@@ -91,4 +92,4 @@ jobs:
           curl --silent --show-error --fail --cookie /tmp/admin-cookies --cookie-jar /tmp/admin-cookies -H "X-CSRF-Token: $CSRF_TOKEN" -X POST http://127.0.0.1:3210/api/admin/logout
           LOGGED_OUT=$(curl --silent --output /tmp/admin-logged-out.json --write-out '%{http_code}' --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state)
           test "$LOGGED_OUT" = "401"
-          node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('/tmp/products.json','utf8')); const c=JSON.parse(fs.readFileSync('/tmp/categories.json','utf8')); if(!Array.isArray(p.data)||p.data.length===0||!Array.isArray(c.data)||c.data.length===0) process.exit(1); console.log('Verified',p.data.length,'products and',c.data.length,'categories');"
+          node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('/tmp/products.json','utf8')); const c=JSON.parse(fs.readFileSync('/tmp/categories.json','utf8')); const j=JSON.parse(fs.readFileSync('/tmp/journal.json','utf8')); if(!Array.isArray(p.data)||p.data.length===0||!Array.isArray(c.data)||c.data.length===0||!Array.isArray(j.data)||j.data.length===0) process.exit(1); console.log('Verified',p.data.length,'products,',c.data.length,'categories and',j.data.length,'journal articles');"
