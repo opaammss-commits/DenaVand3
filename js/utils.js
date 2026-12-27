@@ -274,32 +274,28 @@ export function renderProductArtSVG(preset = 'column-study', label = 'DENAVAND')
   return designs[preset] || designs['column-study'];
 }
 
-export function sanitizeSafeHref(raw) {
-  const val = String(raw ?? '').trim();
-  if (!val || /[\\u0000-\\u0020\\u007f\\\\]/.test(val)) return '';
-  if (val.startsWith('/') && !val.startsWith('//')) return val;
-  try {
-    const parsed = new URL(val);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '';
-  } catch {
-    return '';
+export function renderMedia(item, alt = '') {
+  const safeAlt = escapeHTML(alt || item?.title || 'اثر دِناوند');
+  if (item?.image) {
+    return `<img src="${escapeHTML(item.image)}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" />`;
   }
+  return renderProductArtSVG(item?.artPreset || 'column-study', safeAlt);
+}
+
+export function sanitizeSafeHref(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https?:\/\//i.test(val) || val.startsWith('/')) return val;
+  return '';
 }
 
 export function sanitizeSafeImgSrc(raw) {
-  const val = String(raw ?? '').trim();
-  if (!val || /[\\u0000-\\u0020\\u007f\\\\]/.test(val)) return '';
-  if (/^data:image\\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(val)) return val;
-  return sanitizeSafeHref(val);
-}
-
-export function renderMedia(item, alt = '') {
-  const safeAlt = escapeHTML(alt || item?.title || 'اثر دِناوند');
-  const safeSrc = sanitizeSafeImgSrc(item?.image);
-  if (safeSrc) {
-    return `<img src="${escapeHTML(safeSrc)}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" />`;
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https?:\/\//i.test(val) || val.startsWith('/') || /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(val)) {
+    return val;
   }
-  return renderProductArtSVG(item?.artPreset || 'column-study', safeAlt);
+  return '';
 }
 
 export function renderTrustModalHTML(cfg, icons) {

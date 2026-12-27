@@ -6,7 +6,7 @@
 import { Store } from './storage.js';
 import { TRUST_ITEMS } from '../data/navigation.js';
 import { ICONS } from './icons.js';
-import { escapeHTML, sanitizeSafeHref } from './utils.js';
+import { escapeHTML } from './utils.js';
 import { renderProductCardHTML } from './products.js';
 import { initMasonry } from './masonry.js';
 
@@ -24,7 +24,7 @@ export function initHomepage() {
           <h1 class="hero-title">${escapeHTML(hp.hero.title)}</h1>
           <p class="hero-subtitle">${escapeHTML(hp.hero.subtitle)}</p>
           <div class="hero-actions">
-            <a href="${escapeHTML(sanitizeSafeHref(hp.hero.ctaHref) || '/pages/shop.html')}" class="btn btn-primary btn-lg">
+            <a href="${escapeHTML(hp.hero.ctaHref)}" class="btn btn-primary btn-lg">
               ${escapeHTML(hp.hero.ctaText)}
               ${ICONS.arrowLeft}
             </a>
@@ -32,7 +32,7 @@ export function initHomepage() {
               ${ICONS.grid}
               دسته‌بندی‌ها
             </a>
-            <a href="${escapeHTML(sanitizeSafeHref(hp.hero.secondaryHref) || '/pages/shop.html')}" class="btn btn-outline btn-lg">
+            <a href="${escapeHTML(hp.hero.secondaryHref)}" class="btn btn-outline btn-lg">
               ${escapeHTML(hp.hero.secondaryText)}
             </a>
           </div>
