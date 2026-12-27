@@ -62,6 +62,11 @@ jobs:
           node --check js/admin-api.js
           node --check js/admin-auth-ui.js
           node --check js/storage.js
+          node --check js/app.js
+          node --check js/cart.js
+          node --check js/account-page.js
+          node --check js/checkout-page.js
+          node --check js/customize-page.js
       - name: Verify API and MySQL integration
         shell: bash
         run: |
