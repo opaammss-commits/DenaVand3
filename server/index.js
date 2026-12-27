@@ -12,11 +12,16 @@ const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(currentDir, '..');
+const proxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS || '0', 10);
+if (Number.isInteger(proxyHops) && proxyHops > 0 && proxyHops <= 5) app.set('trust proxy', proxyHops);
 
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
@@ -24,6 +29,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '6mb' }));
 app.use('/api/health', healthRouter);
 app.use('/api/v1', catalogRouter);
+app.use('/api/admin', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api/admin', createAdminAuthRouter());
 app.use('/api/admin', adminRouter);
 
