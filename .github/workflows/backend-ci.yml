@@ -72,6 +72,8 @@ jobs:
       - run: npm run build
       - name: Check JavaScript syntax
         run: |
+          node --check server/middleware/api-security.js
+          node --check server/scripts/api-security-smoke.js
           node --check server/auth/admin-auth.js
           node --check server/auth/customer-auth.js
           node --check server/routes/admin.js
@@ -110,6 +112,7 @@ jobs:
             sleep 2
           done
           node --input-type=module -e "import fs from 'node:fs'; const h=JSON.parse(fs.readFileSync('/tmp/health.json','utf8')); if(h.status!=='ok'||h.database!=='connected') process.exit(1);"
+          node server/scripts/api-security-smoke.js
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/products > /tmp/products.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/categories > /tmp/categories.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/journal > /tmp/journal.json
