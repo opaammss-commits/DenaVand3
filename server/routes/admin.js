@@ -32,9 +32,52 @@ async function loadState(connection) {
   const [settings] = await connection.execute('SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1', [STATE_KEY]);
   const state = settings.length ? parseJson(settings[0].setting_value) : {};
   const [products] = await connection.execute('SELECT payload FROM products ORDER BY created_at DESC');
-  const [categories] = await connection.execute('SELECT payload FROM categories ORDER BY sort_order ASC, name ASC');
+  const [categories] = await connection.execute('SELECT payload FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC');
+  const [orders] = await connection.execute(
+    'SELECT order_number, status, grand_total, customer_snapshot, shipping_snapshot, created_at FROM orders ORDER BY created_at DESC LIMIT 500'
+  );
+  const [customers] = await connection.execute(
+    `SELECT c.id, c.name, c.email, c.phone, c.created_at,
+      COUNT(o.id) AS orders_count, COALESCE(SUM(o.grand_total), 0) AS spent,
+      (SELECT a.city FROM customer_addresses a WHERE a.customer_id=c.id AND a.is_default=1 LIMIT 1) AS city
+     FROM customers c LEFT JOIN orders o ON o.customer_id=c.id
+     GROUP BY c.id ORDER BY c.created_at DESC LIMIT 500`
+  );
   state.denavand_products = products.map((row) => parseJson(row.payload, null)).filter(Boolean);
   state.denavand_categories = categories.map((row) => parseJson(row.payload, null)).filter(Boolean);
+  state.denavand_orders = orders.map((row) => {
+    const customer = parseJson(row.customer_snapshot, {});
+    const shipping = parseJson(row.shipping_snapshot, {});
+    const labels = {
+      processing: ['در حال آماده‌سازی', 'warning'],
+      shipped: ['ارسال شده', 'info'],
+      delivered: ['تحویل شده', 'success'],
+      cancelled: ['لغو شده', 'error']
+    };
+    const [status, statusKey] = labels[row.status] || labels.processing;
+    return {
+      id: row.order_number,
+      customer: customer.name || customer.fullName || 'مشتری',
+      phone: customer.phone || shipping.phone || '',
+      city: shipping.city || '',
+      total: Number(row.grand_total || 0),
+      status,
+      statusKey,
+      date: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''
+    };
+  });
+  state.denavand_customers = customers.map((row) => ({
+    id: row.id,
+    name: row.name,
+    email: row.email || '',
+    city: row.city || '—',
+    orders: Number(row.orders_count || 0),
+    spent: Number(row.spent || 0),
+    joined: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''
+  }));
+  state.denavand_journal = state.denavand_journal || [];
+  state.denavand_coupons = state.denavand_coupons || [];
+  state.denavand_custom_requests = state.denavand_custom_requests || [];
   return state;
 }
 
@@ -106,17 +149,30 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
       Buffer.byteLength(serialized || '') > MAX_STATE_BYTES) {
     return res.status(400).json({ error: 'INVALID_ADMIN_STATE' });
   }
-  const unknown = Object.keys(req.body.data).filter((key) => !ALLOWED_KEYS.has(key));
+  const unknown = Object.keys(req.body.data).filter((key) => !ALLOWED_KEYS.has(key) && key !== 'denavand_customers');
   if (unknown.length) return res.status(400).json({ error: 'UNKNOWN_ADMIN_STATE_KEY' });
 
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
     await saveCatalog(connection, req.body.data);
+    if (Array.isArray(req.body.data.denavand_orders)) {
+      const statusMap = {
+        'در حال آماده‌سازی': 'processing',
+        'ارسال شده': 'shipped',
+        'تحویل شده': 'delivered',
+        'لغو شده': 'cancelled'
+      };
+      for (const order of req.body.data.denavand_orders) {
+        const status = statusMap[order?.status];
+        if (!status || !order?.id) continue;
+        await connection.execute('UPDATE orders SET status = ? WHERE order_number = ?', [status, String(order.id)]);
+      }
+    }
     await connection.execute(
       `INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)
        ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)`,
-      [STATE_KEY, JSON.stringify(req.body.data)]
+      [STATE_KEY, JSON.stringify(Object.fromEntries(Object.entries(req.body.data).filter(([key]) => key !== 'denavand_customers')))]
     );
     await connection.commit();
     res.set('Cache-Control', 'no-store');
