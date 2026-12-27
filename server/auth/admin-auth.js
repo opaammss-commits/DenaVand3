@@ -59,7 +59,9 @@ export function getAdminSession(req) {
     if (!encoded || !signature || !safeEqual(sign(encoded), signature)) return null;
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
     const now = Math.floor(Date.now() / 1000);
-    if (payload.sub !== 'admin' || !Number.isInteger(payload.exp) || payload.exp <= now) return null;
+    if (payload.sub !== 'admin' || !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp) ||
+        payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat ||
+        payload.exp - payload.iat > SESSION_TTL_SECONDS) return null;
     return payload;
   } catch {
     return null;
@@ -92,7 +94,8 @@ export function createAdminAuthRouter() {
     const origin = req.get('origin');
     if (origin) {
       try {
-        if (new URL(origin).host !== req.get('host')) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+        const parsedOrigin = new URL(origin);
+        if (parsedOrigin.origin !== `${req.protocol}://${req.get('host')}`) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
       } catch {
         return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
       }
