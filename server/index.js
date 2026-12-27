@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './db/pool.js';
 import healthRouter from './routes/health.js';
 import catalogRouter from './routes/catalog.js';
+import adminRouter from './routes/admin.js';
+import { createAdminAuthRouter } from './auth/admin-auth.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
@@ -15,6 +17,8 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/health', healthRouter);
 app.use('/api/v1', catalogRouter);
+app.use('/api/admin', createAdminAuthRouter());
+app.use('/api/admin', adminRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API_ROUTE_NOT_FOUND' });
