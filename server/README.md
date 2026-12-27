@@ -38,11 +38,24 @@ Responses use a `{ "data": ... }` envelope except health and error responses.
 4. If the Node app is behind a trusted reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of trusted proxy hops (commonly `1`); never enable proxy trust without knowing the hosting topology.
 5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS.
 
-Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer data is read-only in this dashboard stage.
+Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer records can be managed through authenticated admin APIs.
+
+## Local development
+
+Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forward same-origin browser requests to Express. In PowerShell: `$env:PORT=3210; npm run dev:server` in one terminal, then `npm run dev` in another. Set `API_PROXY_TARGET` if the API runs elsewhere. In production, serve the built frontend and API from the same HTTPS origin.
+
+## Customer authentication
+
+- `POST /api/customer/register` creates a customer account using an Iranian mobile number and a password (minimum 12 characters).
+- `POST /api/customer/login` authenticates by mobile number and password.
+- `GET /api/customer/session` restores the current customer session; `POST /api/customer/logout` revokes it server-side.
+- Customer sessions use random opaque tokens stored only as SHA-256 hashes in MySQL, HttpOnly/SameSite cookies, CSRF tokens, expiry, and server-side revocation.
+- A newly registered mobile number is **not** considered verified. SMS OTP delivery/verification is not enabled until a provider is selected and configured; do not treat `phone_verified_at` as verified before that flow is implemented.
+- Customer passwords are stored as salted scrypt hashes. Authentication throttling currently uses an in-process limiter; distributed rate limiting is still required before production and is tracked in the rate-limiting security item.
 
 ## Important implementation boundary
 
-This branch adds a protected admin-state API and connects the management dashboard to MySQL-backed state. It does not yet implement customer authentication, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
+This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
 
 
 ## Storefront data boundary
