@@ -34,6 +34,7 @@ function allowRequest(ip) {
   const now = Date.now();
   for (const [key, entry] of requestWindows) if (entry.resetAt <= now) requestWindows.delete(key);
   const current = requestWindows.get(ip);
+  if (!current && requestWindows.size >= 10000) requestWindows.delete(requestWindows.keys().next().value);
   if (!current || current.resetAt <= now) {
     requestWindows.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
     return true;
@@ -78,6 +79,10 @@ router.get('/storefront', async (_req, res, next) => {
 });
 
 router.post('/custom-requests', async (req, res, next) => {
+  const origin = req.get('origin');
+  const expectedOrigin = req.protocol + '://' + req.get('host');
+  if (origin && origin !== expectedOrigin) return res.status(403).json({ error: 'INVALID_ORIGIN' });
+
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
   if (!allowRequest(ip)) return res.status(429).json({ error: 'REQUEST_RATE_LIMITED' });
 
