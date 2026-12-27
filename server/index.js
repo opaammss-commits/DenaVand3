@@ -10,7 +10,7 @@ import adminRouter from './routes/admin.js';
 import adminCrudRouter from './routes/admin-crud.js';
 import { createAdminAuthRouter } from './auth/admin-auth.js';
 import { createCustomerAuthRouter } from './auth/customer-auth.js';
-import { apiSecurityMiddleware } from './middleware/api-security.js';
+import { apiSecurityMiddleware, rejectUnsafeJsonKeys } from './middleware/api-security.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
@@ -28,10 +28,12 @@ app.use((req, res, next) => {
   if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
   next();
 });
 app.use('/api', apiSecurityMiddleware);
 app.use(express.json({ limit: '6mb', strict: true }));
+app.use('/api', rejectUnsafeJsonKeys);
 app.use('/api/health', healthRouter);
 app.use('/api/v1', storefrontRouter);
 app.use('/api/v1', catalogRouter);
