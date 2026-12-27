@@ -10,6 +10,7 @@ import adminRouter from './routes/admin.js';
 import adminCrudRouter from './routes/admin-crud.js';
 import { createAdminAuthRouter } from './auth/admin-auth.js';
 import { createCustomerAuthRouter } from './auth/customer-auth.js';
+import { apiSecurityMiddleware } from './middleware/api-security.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
@@ -29,7 +30,8 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
 });
-app.use(express.json({ limit: '6mb' }));
+app.use('/api', apiSecurityMiddleware);
+app.use(express.json({ limit: '6mb', strict: true }));
 app.use('/api/health', healthRouter);
 app.use('/api/v1', storefrontRouter);
 app.use('/api/v1', catalogRouter);
@@ -54,10 +56,14 @@ app.use((error, _req, res, _next) => {
   // Keep internal database and stack details out of public responses.
   console.error('[api-error]', error);
   if (res.headersSent) return;
-  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
-  const publicCode = typeof error.publicCode === 'string' && /^[A-Z0-9_]{3,64}$/.test(error.publicCode)
+  const parserStatus = error.type === 'entity.too.large' ? 413
+    : (error.type === 'entity.parse.failed' || error.type === 'entity.verify.failed' ? 400 : null);
+  const status = parserStatus || (Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500);
+  const parserCode = error.type === 'entity.too.large' ? 'REQUEST_BODY_TOO_LARGE'
+    : (parserStatus === 400 ? 'INVALID_JSON' : null);
+  const publicCode = parserCode || (typeof error.publicCode === 'string' && /^[A-Z0-9_]{3,64}$/.test(error.publicCode)
     ? error.publicCode
-    : (status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_SERVER_ERROR');
+    : (status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_SERVER_ERROR'));
   res.status(status).json({ error: publicCode });
 });
 
