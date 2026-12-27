@@ -27,13 +27,13 @@ function normalizePhone(value) {
 }
 function normalizeEmail(value) {
   if (value == null || value === '') return null;
-  if (typeof value !== 'string') throw badRequest();
+  if (typeof value !== 'string') throw badRequest('INVALID_EMAIL');
   const email = value.trim().toLowerCase();
   if (email.length > 191 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest('INVALID_EMAIL');
   return email;
 }
 function normalizeName(value) {
-  if (typeof value !== 'string') throw badRequest();
+  if (typeof value !== 'string') throw badRequest('INVALID_NAME');
   const name = value.trim();
   if (!name || name.length > 160) throw badRequest('INVALID_NAME');
   return name;
@@ -55,7 +55,7 @@ function safeEqual(left, right) {
 async function hashPassword(password) {
   const salt = randomBytes(16);
   const derived = await scryptAsync(password, salt, 64);
-  return `scrypt$${salt.toString('hex')}$${Buffer.from(derived).toString('hex')}`;
+  return 'scrypt$' + salt.toString('hex') + '$' + Buffer.from(derived).toString('hex');
 }
 async function verifyPassword(password, encoded) {
   if (typeof encoded !== 'string') return false;
@@ -76,11 +76,17 @@ function readCookie(req) {
 }
 function setSessionCookie(res, token, maxAge = SESSION_TTL_SECONDS) {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.set('Set-Cookie', `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
+  res.set('Set-Cookie', COOKIE_NAME + '=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + secure);
 }
 function assertSameOrigin(req, res) {
   const origin = req.get('origin');
-  if (!origin) return true;
+  if (!origin) {
+    if (req.get('sec-fetch-site') === 'cross-site') {
+      res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+      return false;
+    }
+    return true;
+  }
   try {
     const parsed = new URL(origin);
     const expectedProtocol = req.protocol + ':';
@@ -128,12 +134,9 @@ export async function requireCustomer(req, res, next) {
       return res.status(401).json({ error: 'CUSTOMER_AUTH_REQUIRED' });
     }
     const [rows] = await pool.execute(
-      `SELECT s.id AS session_id, s.csrf_token, c.id, c.name, c.email, c.phone,
-        c.phone_verified_at, c.email_verified_at
-       FROM customer_sessions s
-       JOIN customers c ON c.id=s.customer_id
-       WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP()
-         AND c.is_active=1 LIMIT 1`,
+      'SELECT s.id AS session_id, s.csrf_token, c.id, c.name, c.email, c.phone, c.phone_verified_at, c.email_verified_at ' +
+      'FROM customer_sessions s JOIN customers c ON c.id=s.customer_id ' +
+      'WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND c.is_active=1 LIMIT 1',
       [hashToken(token)]
     );
     if (!rows.length) return res.status(401).json({ error: 'CUSTOMER_AUTH_REQUIRED' });
@@ -149,16 +152,16 @@ export async function requireCustomer(req, res, next) {
       }
     };
     await pool.execute('UPDATE customer_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?', [row.session_id]);
-    next();
+    return next();
   } catch (error) {
-    next(error);
+    return next(error);
   }
 }
 export function requireCustomerCsrf(req, res, next) {
   if (!req.customerSession || !safeEqual(req.get('x-csrf-token') || '', req.customerSession.csrfToken)) {
     return res.status(403).json({ error: 'CSRF_VALIDATION_FAILED' });
   }
-  next();
+  return next();
 }
 
 export function createCustomerAuthRouter() {
@@ -167,12 +170,12 @@ export function createCustomerAuthRouter() {
   router.post('/register', async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
-      const name = normalizeName(req.body?.name);
-      const phone = normalizePhone(req.body?.phone);
-      const email = normalizeEmail(req.body?.email);
-      const password = validatePassword(req.body?.password);
+      const name = normalizeName(req.body && req.body.name);
+      const phone = normalizePhone(req.body && req.body.phone);
+      const email = normalizeEmail(req.body && req.body.email);
+      const password = validatePassword(req.body && req.body.password);
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      if (!checkAttemptLimit(`register:${ip}:${phone}`, res)) return;
+      if (!checkAttemptLimit('register:' + ip + ':' + phone, res)) return;
       const passwordHash = await hashPassword(password);
       const [result] = await pool.execute(
         'INSERT INTO customers (name, email, phone, password_hash, is_active) VALUES (?, ?, ?, ?, 1)',
@@ -185,63 +188,26 @@ export function createCustomerAuthRouter() {
       });
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'CUSTOMER_ALREADY_EXISTS' });
-      next(error);
+      return next(error);
     }
   });
 
   router.post('/login', async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
-      const phone = normalizePhone(req.body?.phone);
-      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const phone = normalizePhone(req.body && req.body.phone);
+      const password = typeof (req.body && req.body.password) === 'string' ? req.body.password : '';
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const key = `login:${ip}:${phone}`;
+      const key = 'login:' + ip + ':' + phone;
       if (!checkAttemptLimit(key, res)) return;
       const [rows] = await pool.execute(
-        'SELECT id, name, email, phone, password_hash, phone_verified_at, email_verified_at FROM customers WHERE phone=? AND is_active=1 LIMIT 1',
+        'SELECT id, name, email, phone, password_hash, phone_verified_at, email_verified_at ' +
+        'FROM customers WHERE phone=? AND is_active=1 LIMIT 1',
         [phone]
       );
       const customer = rows[0];
       let valid = false;
-      if (customer && password.length <= 256 && typeof customer.password_hash === 'string' && customer.password_hash.startsWith('scrypt
-      const csrfToken = await createSession(customer.id, res);
-      attempts.delete(key);
-      res.set('Cache-Control', 'no-store').json({
-        authenticated: true, csrfToken,
-        customer: {
-          id: String(customer.id), name: customer.name, email: customer.email || '',
-          phone: customer.phone, phoneVerified: Boolean(customer.phone_verified_at),
-          emailVerified: Boolean(customer.email_verified_at)
-        }
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.get('/session', requireCustomer, (req, res) => {
-    res.set('Cache-Control', 'no-store').json({
-      authenticated: true, csrfToken: req.customerSession.csrfToken,
-      customer: req.customerSession.customer
-    });
-  });
-
-  router.post('/logout', requireCustomer, requireCustomerCsrf, async (req, res, next) => {
-    try {
-      await pool.execute(
-        'UPDATE customer_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL',
-        [req.customerSession.sessionId]
-      );
-      setSessionCookie(res, '', 0);
-      res.set('Cache-Control', 'no-store').status(204).end();
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  return router;
-}
-)) {
+      if (customer && password.length <= 256 && typeof customer.password_hash === 'string') {
         valid = await verifyPassword(password, customer.password_hash);
       } else {
         await scryptAsync(password.slice(0, 256), DUMMY_SALT, 64);
@@ -258,7 +224,7 @@ export function createCustomerAuthRouter() {
         }
       });
     } catch (error) {
-      next(error);
+      return next(error);
     }
   });
 
@@ -278,7 +244,7 @@ export function createCustomerAuthRouter() {
       setSessionCookie(res, '', 0);
       res.set('Cache-Control', 'no-store').status(204).end();
     } catch (error) {
-      next(error);
+      return next(error);
     }
   });
 
