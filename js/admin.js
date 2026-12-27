@@ -5,6 +5,7 @@
 
 import { Store } from './storage.js';
 import { startAdminAuth } from './admin-auth-ui.js';
+import { logoutAdmin } from './admin-api.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
@@ -93,6 +94,7 @@ function mountAdmin() {
               ${['dark', 'light', 'dim'].map((m) => `<option value="${m}" ${m === mode ? 'selected' : ''}>تم: ${THEME_LABELS[m]}</option>`).join('')}
             </select>
             <a href="/index.html" class="btn btn-secondary btn-sm header-hide-xs">بازگشت به سایت</a>
+            <button type="button" class="btn btn-outline btn-sm" id="admin-logout">خروج امن</button>
           </div>
         </header>
 
@@ -128,6 +130,12 @@ function mountAdmin() {
   });
 
   document.getElementById('admin-modal-close')?.addEventListener('click', closeAdminModal);
+
+  document.getElementById('admin-logout')?.addEventListener('click', async () => {
+    try { await logoutAdmin(); } catch { /* The session may already have expired. */ }
+    Store.disableRemoteAdmin();
+    startAdminAuth(mountAdmin);
+  });
 
   document.getElementById('admin-quick-theme')?.addEventListener('change', (e) => {
     setThemeMode(e.target.value);
