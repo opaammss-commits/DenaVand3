@@ -14,7 +14,7 @@ function parsePayload(value) {
 router.get('/products', async (req, res, next) => {
   try {
     const rawLimit = req.query.limit === undefined ? '50' : req.query.limit;
-    if (typeof rawLimit !== 'string' || !/^\\d{1,3}$/.test(rawLimit)) {
+    if (typeof rawLimit !== 'string' || !/^\d{1,3}$/.test(rawLimit)) {
       return res.status(400).json({ error: 'INVALID_PRODUCT_LIMIT' });
     }
     const parsedLimit = Number(rawLimit);
