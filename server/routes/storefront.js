@@ -30,10 +30,10 @@ function normalizePhone(value) {
   if (typeof value !== 'string') return '';
   let phone = value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-    .replace(/[\\s()-]/g, '');
+    .replace(/[\s()-]/g, '');
   if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
   else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
-  return /^09\\d{9}$/.test(phone) ? phone : '';
+  return /^09\d{9}$/.test(phone) ? phone : '';
 }
 
 function allowRequest(ip) {
