@@ -126,13 +126,14 @@ router.patch('/orders/:orderNumber', requireAdmin, requireAdminCsrf, async (req,
     return res.status(400).json({ error: 'INVALID_ORDER_UPDATE' });
   }
   try {
+    const [existing] = await pool.execute('SELECT id FROM orders WHERE order_number=? LIMIT 1', [req.params.orderNumber]);
+    if (!existing.length) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
     const fields = [];
     const values = [];
     if (status !== undefined) { fields.push('status=?'); values.push(status); }
     if (notes !== undefined) { fields.push('notes=?'); values.push(notes.trim()); }
     values.push(req.params.orderNumber);
-    const [result] = await pool.execute(`UPDATE orders SET ${fields.join(',')} WHERE order_number=?`, values);
-    if (!result.affectedRows) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    await pool.execute(`UPDATE orders SET ${fields.join(',')} WHERE order_number=?`, values);
     res.json({ saved: true });
   } catch (error) { next(error); }
 });
