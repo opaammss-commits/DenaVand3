@@ -15,7 +15,8 @@
     "db:seed": "node server/scripts/seed.js",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "admin:hash-password": "node server/scripts/hash-admin-password.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
