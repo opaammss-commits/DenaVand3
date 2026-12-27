@@ -22,6 +22,21 @@ import {
 import { DEFAULT_THEMES } from '../data/theme-defaults.js';
 import { DEFAULT_SEO_SETTINGS, DEFAULT_STATIC_PAGES_SEO } from './seo-engine.js';
 
+let remoteAdmin = null;
+
+function readAdmin(key, fallback) {
+  if (!remoteAdmin) return readJSON(key, fallback);
+  const value = remoteAdmin.state[key];
+  return value === undefined ? structuredClone(fallback) : structuredClone(value);
+}
+
+function writeAdmin(key, value) {
+  if (!remoteAdmin) return writeJSON(key, value);
+  remoteAdmin.state[key] = structuredClone(value);
+  remoteAdmin.persist(remoteAdmin.state).catch((error) => remoteAdmin.onError?.(error));
+  return true;
+}
+
 const KEYS = {
   THEME_MODE: 'denavand_theme_mode',
   THEME_CONFIG: 'denavand_theme_config',
@@ -72,6 +87,8 @@ function writeJSON(key, value) {
 
 export const Store = {
   KEYS,
+  enableRemoteAdmin: (state, persist, onError) => { remoteAdmin = { state: structuredClone(state || {}), persist, onError }; },
+  disableRemoteAdmin: () => { remoteAdmin = null; },
 
   // Theme
   getThemeMode: () => {
@@ -80,7 +97,7 @@ export const Store = {
   },
   setThemeMode: (mode) => localStorage.setItem(KEYS.THEME_MODE, mode),
   getThemeConfig: () => {
-    const saved = readJSON(KEYS.THEME_CONFIG, null);
+    const saved = readAdmin(KEYS.THEME_CONFIG, null);
     if (!saved) return structuredClone(DEFAULT_THEMES);
     return {
       dark: { ...DEFAULT_THEMES.dark, ...(saved.dark || {}) },
@@ -88,15 +105,15 @@ export const Store = {
       dim: { ...DEFAULT_THEMES.dim, ...(saved.dim || {}) }
     };
   },
-  setThemeConfig: (cfg) => writeJSON(KEYS.THEME_CONFIG, cfg),
+  setThemeConfig: (cfg) => writeAdmin(KEYS.THEME_CONFIG, cfg),
 
   // Catalog
-  getProducts: () => readJSON(KEYS.PRODUCTS, INITIAL_PRODUCTS),
-  setProducts: (list) => writeJSON(KEYS.PRODUCTS, list),
-  getCategories: () => readJSON(KEYS.CATEGORIES, INITIAL_CATEGORIES),
-  setCategories: (list) => writeJSON(KEYS.CATEGORIES, list),
-  getJournal: () => readJSON(KEYS.JOURNAL, INITIAL_JOURNAL),
-  setJournal: (list) => writeJSON(KEYS.JOURNAL, list),
+  getProducts: () => readAdmin(KEYS.PRODUCTS, INITIAL_PRODUCTS),
+  setProducts: (list) => writeAdmin(KEYS.PRODUCTS, list),
+  getCategories: () => readAdmin(KEYS.CATEGORIES, INITIAL_CATEGORIES),
+  setCategories: (list) => writeAdmin(KEYS.CATEGORIES, list),
+  getJournal: () => readAdmin(KEYS.JOURNAL, INITIAL_JOURNAL),
+  setJournal: (list) => writeAdmin(KEYS.JOURNAL, list),
 
   // Cart & Shopping
   getCart: () => readJSON(KEYS.CART, []),
@@ -122,20 +139,20 @@ export const Store = {
   clearSearchHistory: () => writeJSON(KEYS.SEARCH_HISTORY, []),
 
   // Orders & Coupons (Demo)
-  getOrders: () => readJSON(KEYS.ORDERS, DEMO_ORDERS),
-  setOrders: (orders) => writeJSON(KEYS.ORDERS, orders),
-  getCoupons: () => readJSON(KEYS.COUPONS, DEMO_COUPONS),
-  setCoupons: (coupons) => writeJSON(KEYS.COUPONS, coupons),
+  getOrders: () => readAdmin(KEYS.ORDERS, DEMO_ORDERS),
+  setOrders: (orders) => writeAdmin(KEYS.ORDERS, orders),
+  getCoupons: () => readAdmin(KEYS.COUPONS, DEMO_COUPONS),
+  setCoupons: (coupons) => writeAdmin(KEYS.COUPONS, coupons),
 
   // Advanced Discount Management System (API-Ready Repository)
   getDiscountCampaigns: () => {
-    const saved = readJSON(KEYS.DISCOUNT_CAMPAIGNS, null);
+    const saved = readAdmin(KEYS.DISCOUNT_CAMPAIGNS, null);
     if (Array.isArray(saved)) return saved;
     const seeded = structuredClone(INITIAL_DISCOUNT_CAMPAIGNS);
     const existingCodes = new Set(
       seeded.flatMap((c) => (Array.isArray(c.coupons) ? c.coupons.map((cp) => String(cp.code || '').toUpperCase()) : []))
     );
-    const legacy = readJSON(KEYS.COUPONS, []);
+    const legacy = readAdmin(KEYS.COUPONS, []);
     if (Array.isArray(legacy)) {
       legacy.forEach((lc, idx) => {
         const code = String(lc?.code || '').trim().toUpperCase();
@@ -178,28 +195,28 @@ export const Store = {
     }
     return seeded;
   },
-  setDiscountCampaigns: (list) => writeJSON(KEYS.DISCOUNT_CAMPAIGNS, Array.isArray(list) ? list : []),
-  getDiscountSettings: () => ({ ...DEFAULT_DISCOUNT_SETTINGS, ...readJSON(KEYS.DISCOUNT_SETTINGS, {}) }),
-  setDiscountSettings: (cfg) => writeJSON(KEYS.DISCOUNT_SETTINGS, { ...DEFAULT_DISCOUNT_SETTINGS, ...(cfg || {}) }),
+  setDiscountCampaigns: (list) => writeAdmin(KEYS.DISCOUNT_CAMPAIGNS, Array.isArray(list) ? list : []),
+  getDiscountSettings: () => ({ ...DEFAULT_DISCOUNT_SETTINGS, ...readAdmin(KEYS.DISCOUNT_SETTINGS, {}) }),
+  setDiscountSettings: (cfg) => writeAdmin(KEYS.DISCOUNT_SETTINGS, { ...DEFAULT_DISCOUNT_SETTINGS, ...(cfg || {}) }),
   getAppliedCoupons: () => {
     const list = readJSON(KEYS.APPLIED_COUPONS, []);
     return Array.isArray(list) ? list.filter((c) => typeof c === 'string' && c.trim()) : [];
   },
   setAppliedCoupons: (codes) => writeJSON(KEYS.APPLIED_COUPONS, [...new Set((Array.isArray(codes) ? codes : []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))]),
   getDiscountUsageLog: () => {
-    const list = readJSON(KEYS.DISCOUNT_USAGE_LOG, []);
+    const list = readAdmin(KEYS.DISCOUNT_USAGE_LOG, []);
     return Array.isArray(list) ? list : [];
   },
-  setDiscountUsageLog: (entries) => writeJSON(KEYS.DISCOUNT_USAGE_LOG, Array.isArray(entries) ? entries : []),
+  setDiscountUsageLog: (entries) => writeAdmin(KEYS.DISCOUNT_USAGE_LOG, Array.isArray(entries) ? entries : []),
   addDiscountUsageEntries: (entries) => {
-    const current = readJSON(KEYS.DISCOUNT_USAGE_LOG, []);
+    const current = readAdmin(KEYS.DISCOUNT_USAGE_LOG, []);
     const next = [...(Array.isArray(entries) ? entries : []), ...(Array.isArray(current) ? current : [])];
-    return writeJSON(KEYS.DISCOUNT_USAGE_LOG, next.slice(0, 500));
+    return writeAdmin(KEYS.DISCOUNT_USAGE_LOG, next.slice(0, 500));
   },
 
   // CMS & Settings
   getHomepageConfig: () => {
-    const saved = readJSON(KEYS.HOMEPAGE, null);
+    const saved = readAdmin(KEYS.HOMEPAGE, null);
     if (!saved) return structuredClone(DEFAULT_HOMEPAGE_CONFIG);
     const normalizeBrand = (str) => (typeof str === 'string' ? str.replaceAll('دناوند', 'دِناوند') : str);
     return {
@@ -212,34 +229,34 @@ export const Store = {
         .map((s) => ({ ...s, title: normalizeBrand(s.title) }))
     };
   },
-  setHomepageConfig: (cfg) => writeJSON(KEYS.HOMEPAGE, cfg),
+  setHomepageConfig: (cfg) => writeAdmin(KEYS.HOMEPAGE, cfg),
   getSettings: () => {
-    const merged = { ...DEFAULT_SITE_SETTINGS, ...readJSON(KEYS.SETTINGS, {}) };
+    const merged = { ...DEFAULT_SITE_SETTINGS, ...readAdmin(KEYS.SETTINGS, {}) };
     return {
       ...merged,
       persianName: typeof merged.persianName === 'string' ? merged.persianName.replaceAll('دناوند', 'دِناوند') : merged.persianName,
       address: typeof merged.address === 'string' ? merged.address.replaceAll('دناوند', 'دِناوند') : merged.address
     };
   },
-  setSettings: (s) => writeJSON(KEYS.SETTINGS, s),
+  setSettings: (s) => writeAdmin(KEYS.SETTINGS, s),
 
   // Customize Button Theme & Submitted Customer Requests
-  getCustomizeBtnConfig: () => ({ ...DEFAULT_CUSTOMIZE_BTN_CONFIG, ...readJSON(KEYS.CUSTOMIZE_BTN, {}) }),
-  setCustomizeBtnConfig: (cfg) => writeJSON(KEYS.CUSTOMIZE_BTN, cfg),
-  getCustomRequests: () => readJSON(KEYS.CUSTOM_REQUESTS, []),
+  getCustomizeBtnConfig: () => ({ ...DEFAULT_CUSTOMIZE_BTN_CONFIG, ...readAdmin(KEYS.CUSTOMIZE_BTN, {}) }),
+  setCustomizeBtnConfig: (cfg) => writeAdmin(KEYS.CUSTOMIZE_BTN, cfg),
+  getCustomRequests: () => readAdmin(KEYS.CUSTOM_REQUESTS, []),
   addCustomRequest: (req) => {
-    const list = readJSON(KEYS.CUSTOM_REQUESTS, []);
+    const list = readAdmin(KEYS.CUSTOM_REQUESTS, []);
     list.unshift(req);
-    return writeJSON(KEYS.CUSTOM_REQUESTS, list);
+    return writeAdmin(KEYS.CUSTOM_REQUESTS, list);
   },
   deleteCustomRequest: (id) => {
-    const next = readJSON(KEYS.CUSTOM_REQUESTS, []).filter((r) => r.id !== id);
-    return writeJSON(KEYS.CUSTOM_REQUESTS, next);
+    const next = readAdmin(KEYS.CUSTOM_REQUESTS, []).filter((r) => r.id !== id);
+    return writeAdmin(KEYS.CUSTOM_REQUESTS, next);
   },
 
   // Trust Modal ("خرید مطمئن از دِناوند" — eNamad, Instagram & 4 custom sections)
   getTrustModalConfig: () => {
-    const saved = readJSON(KEYS.TRUST_MODAL, null);
+    const saved = readAdmin(KEYS.TRUST_MODAL, null);
     if (!saved) return structuredClone(DEFAULT_TRUST_MODAL_CONFIG);
     const savedItems = Array.isArray(saved.items) ? saved.items : [];
     const items = DEFAULT_TRUST_MODAL_CONFIG.items.map((def, idx) => ({
@@ -252,16 +269,16 @@ export const Store = {
       items
     };
   },
-  setTrustModalConfig: (cfg) => writeJSON(KEYS.TRUST_MODAL, cfg),
+  setTrustModalConfig: (cfg) => writeAdmin(KEYS.TRUST_MODAL, cfg),
 
   // Advanced Manual SEO Management System (Zero AI)
   getSeoSettings: () => ({
     ...DEFAULT_SEO_SETTINGS,
     ...(readJSON(KEYS.SEO_SETTINGS, {}) || {})
   }),
-  setSeoSettings: (cfg) => writeJSON(KEYS.SEO_SETTINGS, { ...DEFAULT_SEO_SETTINGS, ...(cfg || {}) }),
+  setSeoSettings: (cfg) => writeAdmin(KEYS.SEO_SETTINGS, { ...DEFAULT_SEO_SETTINGS, ...(cfg || {}) }),
   getSeoPages: () => {
-    const saved = readJSON(KEYS.SEO_PAGES, null);
+    const saved = readAdmin(KEYS.SEO_PAGES, null);
     if (!saved || typeof saved !== 'object') return structuredClone(DEFAULT_STATIC_PAGES_SEO);
     const merged = structuredClone(DEFAULT_STATIC_PAGES_SEO);
     for (const [k, v] of Object.entries(saved)) {
@@ -271,20 +288,20 @@ export const Store = {
     }
     return merged;
   },
-  setSeoPages: (pagesMap) => writeJSON(KEYS.SEO_PAGES, pagesMap && typeof pagesMap === 'object' ? pagesMap : {}),
+  setSeoPages: (pagesMap) => writeAdmin(KEYS.SEO_PAGES, pagesMap && typeof pagesMap === 'object' ? pagesMap : {}),
   getSeoRedirects: () => {
-    const list = readJSON(KEYS.SEO_REDIRECTS, []);
+    const list = readAdmin(KEYS.SEO_REDIRECTS, []);
     return Array.isArray(list) ? list : [];
   },
-  setSeoRedirects: (list) => writeJSON(KEYS.SEO_REDIRECTS, Array.isArray(list) ? list : []),
+  setSeoRedirects: (list) => writeAdmin(KEYS.SEO_REDIRECTS, Array.isArray(list) ? list : []),
   getSeoMediaAlts: () => {
-    const map = readJSON(KEYS.SEO_MEDIA_ALTS, {});
+    const map = readAdmin(KEYS.SEO_MEDIA_ALTS, {});
     return map && typeof map === 'object' ? map : {};
   },
-  setSeoMediaAlts: (map) => writeJSON(KEYS.SEO_MEDIA_ALTS, map && typeof map === 'object' ? map : {}),
+  setSeoMediaAlts: (map) => writeAdmin(KEYS.SEO_MEDIA_ALTS, map && typeof map === 'object' ? map : {}),
   getResolvedImageAlt: (src, fallback = '') => {
     if (!src) return fallback;
-    const map = readJSON(KEYS.SEO_MEDIA_ALTS, {});
+    const map = readAdmin(KEYS.SEO_MEDIA_ALTS, {});
     const val = map && typeof map === 'object' ? map[src] : '';
     return (typeof val === 'string' && val.trim()) ? val.trim() : fallback;
   },
