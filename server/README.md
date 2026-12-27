@@ -40,6 +40,10 @@ Responses use a `{ "data": ... }` envelope except health and error responses.
 
 Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer records can be managed through authenticated admin APIs.
 
+## Local development
+
+Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forward same-origin browser requests to Express. In PowerShell: `$env:PORT=3210; npm run dev:server` in one terminal, then `npm run dev` in another. Set `API_PROXY_TARGET` if the API runs elsewhere. In production, serve the built frontend and API from the same HTTPS origin.
+
 ## Customer authentication
 
 - `POST /api/customer/register` creates a customer account using an Iranian mobile number and a password (minimum 12 characters).
