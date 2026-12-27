@@ -56,7 +56,7 @@ async function loadState(connection) {
       delivered: ['تحویل شده', 'success'],
       cancelled: ['لغو شده', 'error']
     };
-    const [status, statusKey] = labels[row.status] || labels.processing;
+    const [status, statusKey] = labels[row.status] || ['در انتظار پرداخت', 'info'];
     return {
       id: row.order_number,
       customer: customer.name || customer.fullName || 'مشتری',
@@ -166,8 +166,9 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
   const unknown = Object.keys(req.body.data).filter((key) => !ALLOWED_KEYS.has(key) && key !== 'denavand_customers');
   if (unknown.length) return res.status(400).json({ error: 'UNKNOWN_ADMIN_STATE_KEY' });
 
-  const connection = await pool.getConnection();
+  let connection;
   try {
+    connection = await pool.getConnection();
     await connection.beginTransaction();
     await saveCatalog(connection, req.body.data);
     if (Array.isArray(req.body.data.denavand_journal)) {
@@ -204,10 +205,12 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     res.json({ saved: true });
   } catch (error) {
-    await connection.rollback();
+    if (connection) {
+      try { await connection.rollback(); } catch { /* Preserve the original failure. */ }
+    }
     next(error);
   } finally {
-    connection.release();
+    connection?.release();
   }
 });
 
