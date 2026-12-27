@@ -29,10 +29,10 @@ router.get('/customers', requireAdmin, async (_req, res, next) => {
   try {
     const [rows] = await pool.execute(`
       SELECT c.id, c.name, c.email, c.phone, c.is_active, c.email_verified_at, c.phone_verified_at,
-        c.created_at, c.updated_at, COUNT(DISTINCT o.id) AS orders_count,
-        COALESCE(SUM(DISTINCT o.grand_total), 0) AS spent
-      FROM customers c LEFT JOIN orders o ON o.customer_id=c.id
-      GROUP BY c.id ORDER BY c.created_at DESC LIMIT 1000`);
+        c.created_at, c.updated_at,
+        (SELECT COUNT(*) FROM orders o WHERE o.customer_id=c.id) AS orders_count,
+        (SELECT COALESCE(SUM(o.grand_total),0) FROM orders o WHERE o.customer_id=c.id) AS spent
+      FROM customers c ORDER BY c.created_at DESC LIMIT 1000`);
     const [addresses] = await pool.execute(
       'SELECT id, customer_id, title, recipient_name, phone, province, city, address_line, postal_code, is_default FROM customer_addresses ORDER BY customer_id, is_default DESC, id'
     );
