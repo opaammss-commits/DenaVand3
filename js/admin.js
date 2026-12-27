@@ -1322,7 +1322,7 @@ function renderOrdersSection(el) {
               <td class="tabular">${escapeHTML(o.phone)}</td>
               <td>${escapeHTML(o.city)}</td>
               <td class="tabular">${formatToman(o.total)}</td>
-              <td>
+              <td><button type="button" class="btn btn-ghost btn-sm" data-order-details="${escapeHTML(o.id)}">جزئیات</button>
                 <select class="select" data-order-status="${escapeHTML(o.id)}" style="width:auto;padding:0.3rem 0.6rem;font-size:0.78rem;">
                   ${statuses.map((s) => `<option value="${s.label}|${s.key}" ${o.status === s.label ? 'selected' : ''}>${s.label}</option>`).join('')}
                 </select>
@@ -1332,6 +1332,25 @@ function renderOrdersSection(el) {
       </table>
     </div>`;
 
+  el.querySelectorAll('[data-order-details]').forEach((button) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const { data: order } = await getAdminResource('/api/admin/orders/' + encodeURIComponent(button.dataset.orderDetails));
+      const customer = order.customer || {};
+      const shipping = order.shipping || {};
+      openAdminModal(`
+        <h3 style="font-size:1.05rem;margin-bottom:.8rem;">جزئیات سفارش ${escapeHTML(order.id)}</h3>
+        <div class="notice-bar">وضعیت پرداخت: ${escapeHTML(order.paymentStatus)} | وضعیت سفارش: ${escapeHTML(order.status)}</div>
+        <p>مشتری: ${escapeHTML(customer.name || customer.fullName || '—')} — ${escapeHTML(customer.phone || '—')}</p>
+        <p>نشانی: ${escapeHTML([shipping.province, shipping.city, shipping.address, shipping.address_line].filter(Boolean).join('، ') || '—')}</p>
+        <div class="table-wrap"><table class="admin-table"><thead><tr><th>محصول</th><th>تعداد</th><th>قیمت واحد</th><th>جمع</th></tr></thead><tbody>
+          ${order.items.map(item => `<tr><td>${escapeHTML(item.title_snapshot)}</td><td>${toPersianDigits(item.quantity)}</td><td>${formatToman(item.unitPrice)}</td><td>${formatToman(item.lineTotal)}</td></tr>`).join('')}
+        </tbody></table></div>
+        <p style="margin-top:.8rem;">جمع کل: <strong>${formatToman(order.total)}</strong></p>
+        <p>یادداشت: ${escapeHTML(order.notes || '—')}</p>`);
+    } catch { showToast('جزئیات سفارش دریافت نشد.', 'error'); }
+    finally { button.disabled = false; }
+  }));
   el.querySelectorAll('[data-order-status]').forEach((sel) =>
     sel.addEventListener('change', (e) => {
       const [status, statusKey] = e.target.value.split('|');
