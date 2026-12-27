@@ -33,6 +33,7 @@ async function loadState(connection) {
   const state = settings.length ? parseJson(settings[0].setting_value) : {};
   const [products] = await connection.execute('SELECT payload FROM products ORDER BY created_at DESC');
   const [categories] = await connection.execute('SELECT payload FROM categories ORDER BY sort_order ASC, name ASC');
+  const [journalRows] = await connection.execute('SELECT payload FROM journal_items ORDER BY created_at DESC');
   const [orders] = await connection.execute(
     'SELECT order_number, status, grand_total, customer_snapshot, shipping_snapshot, created_at FROM orders ORDER BY created_at DESC LIMIT 500'
   );
@@ -45,6 +46,7 @@ async function loadState(connection) {
   );
   state.denavand_products = products.map((row) => parseJson(row.payload, null)).filter(Boolean);
   state.denavand_categories = categories.map((row) => parseJson(row.payload, null)).filter(Boolean);
+  state.denavand_journal = journalRows.map((row) => parseJson(row.payload, null)).filter(Boolean);
   state.denavand_orders = orders.map((row) => {
     const customer = parseJson(row.customer_snapshot, {});
     const shipping = parseJson(row.shipping_snapshot, {});
@@ -75,7 +77,6 @@ async function loadState(connection) {
     spent: Number(row.spent || 0),
     joined: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''
   }));
-  state.denavand_journal = state.denavand_journal || [];
   state.denavand_coupons = state.denavand_coupons || [];
   state.denavand_custom_requests = state.denavand_custom_requests || [];
   return state;
@@ -156,6 +157,18 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
   try {
     await connection.beginTransaction();
     await saveCatalog(connection, req.body.data);
+    if (Array.isArray(req.body.data.denavand_journal)) {
+      await connection.execute('DELETE FROM journal_items');
+      for (const article of req.body.data.denavand_journal) {
+        if (!article?.id || !article?.title) throw Object.assign(new Error('Invalid article payload'), { status: 400 });
+        const slug = cleanSlug(article.slug || article.id, String(article.id));
+        const status = article.status === 'draft' ? 'draft' : 'published';
+        await connection.execute(
+          'INSERT INTO journal_items (id, slug, title, status, published_at, payload) VALUES (?, ?, ?, ?, ?, ?)',
+          [String(article.id), slug, String(article.title).slice(0, 255), status, status === 'published' ? new Date() : null, JSON.stringify(article)]
+        );
+      }
+    }
     if (Array.isArray(req.body.data.denavand_orders)) {
       const statusMap = {
         'در حال آماده‌سازی': 'processing',
