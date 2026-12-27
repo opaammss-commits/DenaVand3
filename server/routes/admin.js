@@ -145,7 +145,9 @@ async function saveCatalog(connection, state) {
     productIdsSeen.add(id);
     productSlugsSeen.add(slug);
     if (sku) productSkusSeen.add(sku);
-    const category = categories.find((c) => c.slug === p.category || c.id === p.category || c.id === p.categoryId);
+    const categoryRef = p.category || p.categoryId;
+    const category = categories.find((c) => c.slug === categoryRef || c.id === categoryRef);
+    if (categoryRef && !category) throw Object.assign(new Error('Unknown product category'), { status: 400 });
     const categoryId = category?.id || null;
     const price = Number(p.price);
     const stock = Number(p.stock);
