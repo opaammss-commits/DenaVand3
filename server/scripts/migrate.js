@@ -3,24 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
-
-const required = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'];
-const missing = required.filter((key) => !process.env[key]);
-if (missing.length) {
-  throw new Error(`Missing required database environment variables: ${missing.join(', ')}`);
-}
+import { getDatabaseConfig } from '../db/config.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const migrationDir = path.join(currentDir, '..', 'db', 'migrations');
-const connection = await mysql.createConnection({
-  host: process.env.DB_HOST,
-  port: Number.parseInt(process.env.DB_PORT || '3306', 10),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  charset: 'utf8mb4',
-  multipleStatements: true
-});
+const connection = await mysql.createConnection(getDatabaseConfig({ multipleStatements: true }));
 
 try {
   await connection.query(`
