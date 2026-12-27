@@ -23,8 +23,12 @@ function verifyPassword(password) {
   const encoded = process.env.ADMIN_PASSWORD_HASH || '';
   const [salt, expectedHex] = encoded.split(':');
   if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || '')) return false;
-  const actual = scryptSync(String(password), salt, 64);
-  return safeEqual(actual.toString('hex'), expectedHex.toLowerCase());
+  try {
+    const actual = scryptSync(String(password), salt, 64);
+    return safeEqual(actual.toString('hex'), expectedHex.toLowerCase());
+  } catch {
+    return false;
+  }
 }
 
 function sign(value) {
@@ -98,6 +102,7 @@ export function createAdminAuthRouter() {
     }
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
+    for (const [key, value] of attempts) if (value.resetAt <= now) attempts.delete(key);
     const current = attempts.get(ip);
     if (current && current.resetAt <= now) attempts.delete(ip);
     const record = attempts.get(ip) || { count: 0, resetAt: now + LOGIN_WINDOW_MS };
@@ -108,8 +113,10 @@ export function createAdminAuthRouter() {
     record.count += 1;
     attempts.set(ip, record);
 
-    const usernameOk = safeEqual(req.body?.username || '', process.env.ADMIN_USERNAME || '');
-    const passwordOk = verifyPassword(req.body?.password || '');
+    const username = typeof req.body?.username === 'string' ? req.body.username : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const usernameOk = username.length > 0 && username.length <= 100 && safeEqual(username, process.env.ADMIN_USERNAME || '');
+    const passwordOk = password.length >= 14 && password.length <= 256 && verifyPassword(password);
     if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD_HASH || !usernameOk || !passwordOk) {
       return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
     }
