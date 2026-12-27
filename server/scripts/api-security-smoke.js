@@ -29,7 +29,7 @@ assert(fetchMetadataBlocked.status === 403, 'Cross-site Fetch Metadata request w
 
 const missingOrigin = await status('/api/customer/login', {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 'Sec-Fetch-Site': 'none', 'Content-Type': 'application/json' },
   body: JSON.stringify({ phone: '09123456789', password: 'not-a-real-password' })
 });
 assert(missingOrigin.status === 403, 'Mutation without Origin or same-origin Fetch Metadata was accepted');
