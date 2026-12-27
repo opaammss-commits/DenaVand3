@@ -18,8 +18,8 @@ async function request(path, { method = 'GET', body, cookie, csrf } = {}) {
     .map(value => value.split(';')[0]).join('; ') };
 }
 
-const suffix = String(Date.now()).slice(-3);
-const phone = `09123456${suffix}`;
+const suffix = 'auth-ci';
+const phone = '09123456781';
 const password = 'CI-Customer-Password-2026!';
 const registration = await request('/api/customer/register', {
   method: 'POST',
