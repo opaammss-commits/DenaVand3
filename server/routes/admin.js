@@ -251,7 +251,7 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
     await connection.execute(
       `INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)
        ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)`,
-      [STATE_KEY, JSON.stringify(Object.fromEntries(Object.entries(req.body.data).filter(([key]) => key !== 'denavand_customers' && key !== 'denavand_deleted_custom_requests')))]
+      [STATE_KEY, JSON.stringify(Object.fromEntries(Object.entries(req.body.data).filter(([key]) => !['denavand_products', 'denavand_categories', 'denavand_journal', 'denavand_orders', 'denavand_customers', 'denavand_custom_requests', 'denavand_deleted_custom_requests'].includes(key))))]
     );
     await connection.commit();
     res.set('Cache-Control', 'no-store');
