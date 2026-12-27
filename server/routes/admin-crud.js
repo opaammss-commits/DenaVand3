@@ -93,7 +93,7 @@ router.patch('/customers/:id', requireAdmin, requireAdminPermission('customers:w
   } catch (error) { next(error); }
 });
 
-router.get('/orders/:orderNumber', requireAdmin, requireAdminPermission('orders:read'), async (req, res, next) => {
+router.get('/orders/:orderNumber', (req, res, next) => {\n  if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });\n  next();\n}, requireAdmin, requireAdminPermission('orders:read'), async (req, res, next) => {
   try {
     const [orders] = await pool.execute(
       'SELECT id, order_number, customer_id, status, payment_status, subtotal, discount_total, shipping_total, grand_total, customer_snapshot, shipping_snapshot, notes, placed_at, created_at, updated_at FROM orders WHERE order_number=? LIMIT 1',
@@ -117,10 +117,10 @@ router.get('/orders/:orderNumber', requireAdmin, requireAdminPermission('orders:
   } catch (error) { next(error); }
 });
 
-router.patch('/orders/:orderNumber', requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
+router.patch('/orders/:orderNumber', (req, res, next) => {\n  if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });\n  next();\n}, requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
   const { status, notes } = req.body || {};
   if ((status !== undefined && !ORDER_STATUSES.has(status)) ||
-      (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000)) ||
+      (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000 || /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(notes))) ||
       (status === undefined && notes === undefined) ||
       Object.keys(req.body || {}).some(key => !['status','notes'].includes(key))) {
     return res.status(400).json({ error: 'INVALID_ORDER_UPDATE' });
