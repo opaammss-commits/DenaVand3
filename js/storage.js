@@ -80,7 +80,6 @@ const KEYS = {
   SEO_PAGES: 'denavand_seo_pages',
   SEO_REDIRECTS: 'denavand_seo_redirects',
   SEO_MEDIA_ALTS: 'denavand_seo_media_alts',
-  ACCOUNT: 'denavand_demo_account'
 };
 
 function readSessionJSON(key, fallback) {
