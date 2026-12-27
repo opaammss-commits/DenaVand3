@@ -85,6 +85,17 @@ export function createAdminAuthRouter() {
   });
 
   router.post('/login', (req, res) => {
+    const origin = req.get('origin');
+    if (origin) {
+      try {
+        if (new URL(origin).host !== req.get('host')) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+      } catch {
+        return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+      }
+    }
+    if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD_HASH || (process.env.ADMIN_SESSION_SECRET || '').length < 48) {
+      return res.status(503).json({ error: 'ADMIN_AUTH_NOT_CONFIGURED' });
+    }
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     const current = attempts.get(ip);
