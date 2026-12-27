@@ -1,0 +1,63 @@
+name: Backend foundation CI
+
+on:
+  push:
+    branches:
+      - feature/backend-foundation
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend-smoke-test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root-ci-password
+          MYSQL_DATABASE: denavand_test
+          MYSQL_USER: denavand_ci
+          MYSQL_PASSWORD: ci-only-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot-ci-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      NODE_ENV: test
+      PORT: 3210
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: denavand_test
+      DB_USER: denavand_ci
+      DB_PASSWORD: ci-only-password
+      DB_CONNECTION_LIMIT: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - run: npm run build
+      - name: Verify API and MySQL integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          node server/index.js > /tmp/denavand-api.log 2>&1 &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:3210/api/health > /tmp/health.json; then
+              break
+            fi
+            sleep 2
+          done
+          node --input-type=module -e "import fs from 'node:fs'; const h=JSON.parse(fs.readFileSync('/tmp/health.json','utf8')); if(h.status!=='ok'||h.database!=='connected') process.exit(1);"
+          curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/products > /tmp/products.json
+          curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/categories > /tmp/categories.json
+          node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('/tmp/products.json','utf8')); const c=JSON.parse(fs.readFileSync('/tmp/categories.json','utf8')); if(!Array.isArray(p.data)||p.data.length===0||!Array.isArray(c.data)||c.data.length===0) process.exit(1); console.log('Verified',p.data.length,'products and',c.data.length,'categories');"
