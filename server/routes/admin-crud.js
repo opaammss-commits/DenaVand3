@@ -82,12 +82,10 @@ router.patch('/customers/:id', requireAdmin, requireAdminCsrf, async (req, res, 
       updates.push('is_active=?'); values.push(req.body.active ? 1 : 0);
     }
     if ('email' in req.body || 'phone' in req.body) {
-      const email = 'email' in req.body ? normalizeEmail(req.body.email) : undefined;
-      const phone = 'phone' in req.body ? normalizePhone(req.body.phone) : undefined;
-      if (email === null && phone === null) {
-        const [current] = await pool.execute('SELECT email,phone FROM customers WHERE id=?', [req.params.id]);
-        if (('email' in req.body && 'phone' in req.body) || (!current[0].email && !current[0].phone)) throw badRequest();
-      }
+      const [current] = await pool.execute('SELECT email,phone FROM customers WHERE id=?', [req.params.id]);
+      const nextEmail = 'email' in req.body ? normalizeEmail(req.body.email) : current[0].email;
+      const nextPhone = 'phone' in req.body ? normalizePhone(req.body.phone) : current[0].phone;
+      if (!nextEmail && !nextPhone) throw badRequest('CUSTOMER_CONTACT_REQUIRED');
     }
     values.push(req.params.id);
     await pool.execute(`UPDATE customers SET ${updates.join(',')} WHERE id=?`, values);
