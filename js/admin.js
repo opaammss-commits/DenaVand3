@@ -1608,7 +1608,7 @@ function renderReportsSection(el) {
   const products = Store.getProducts();
   const cats = Store.getCategories();
   el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">گزارش‌های زیر بر اساس موجودی فعلی کاتالوگ و داده‌های نمونه محاسبه شده‌اند.</div>
+    <div class="notice-bar" style="margin-bottom:1rem;">این گزارش‌ها از محصولات و دسته‌بندی‌های ذخیره‌شده در پایگاه داده محاسبه شده‌اند.</div>
     <div class="table-wrap">
       <table class="admin-table">
         <thead><tr><th>دسته‌بندی</th><th>تعداد محصول</th><th>میانگین قیمت</th><th>مجموع موجودی</th></tr></thead>
