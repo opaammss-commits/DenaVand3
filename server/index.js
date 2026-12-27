@@ -21,7 +21,7 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
 });
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '6mb' }));
 app.use('/api/health', healthRouter);
 app.use('/api/v1', catalogRouter);
 app.use('/api/admin', createAdminAuthRouter());
