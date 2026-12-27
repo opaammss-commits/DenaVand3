@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { Router } from 'express';
 
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_admin' : 'denavand_admin';
 const SESSION_TTL_SECONDS = 30 * 60;
@@ -76,7 +77,6 @@ export function requireAdminCsrf(req, res, next) {
 }
 
 export function createAdminAuthRouter() {
-  const { Router } = requireExpress();
   const router = Router();
 
   router.get('/session', requireAdmin, (req, res) => {
@@ -119,9 +119,4 @@ export function createAdminAuthRouter() {
   });
 
   return router;
-}
-
-function requireExpress() {
-  // Avoid a static import cycle in this small authentication module.
-  return globalThis.__denavandExpress;
 }
