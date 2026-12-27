@@ -9,7 +9,7 @@ const ALLOWED_KEYS = new Set([
   'denavand_products', 'denavand_categories', 'denavand_journal', 'denavand_orders',
   'denavand_coupons', 'denavand_discount_campaigns', 'denavand_discount_settings',
   'denavand_discount_usage_log', 'denavand_applied_coupons', 'denavand_homepage_config', 'denavand_site_settings',
-  'denavand_customize_btn', 'denavand_custom_requests', 'denavand_trust_modal_config',
+  'denavand_customize_btn', 'denavand_custom_requests', 'denavand_deleted_custom_requests', 'denavand_trust_modal_config',
   'denavand_seo_settings', 'denavand_seo_pages', 'denavand_seo_redirects',
   'denavand_seo_media_alts', 'denavand_theme_config'
 ]);
@@ -191,13 +191,9 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
         );
       }
     }
-    if (Array.isArray(req.body.data.denavand_custom_requests)) {
-      const requestIds = req.body.data.denavand_custom_requests.map((item) => String(item?.id || '')).filter((id) => /^\\d+$/.test(id));
-      if (requestIds.length) {
-        const placeholders = requestIds.map(() => '?').join(',');
-        await connection.execute(`DELETE FROM custom_requests WHERE id NOT IN (${placeholders})`, requestIds);
-      } else {
-        await connection.execute('DELETE FROM custom_requests');
+    if (Array.isArray(req.body.data.denavand_deleted_custom_requests)) {
+      for (const id of req.body.data.denavand_deleted_custom_requests) {
+        if (/^\\d+$/.test(String(id))) await connection.execute('DELETE FROM custom_requests WHERE id = ?', [String(id)]);
       }
     }
     if (Array.isArray(req.body.data.denavand_orders)) {
@@ -216,7 +212,7 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
     await connection.execute(
       `INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)
        ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)`,
-      [STATE_KEY, JSON.stringify(Object.fromEntries(Object.entries(req.body.data).filter(([key]) => key !== 'denavand_customers')))]
+      [STATE_KEY, JSON.stringify(Object.fromEntries(Object.entries(req.body.data).filter(([key]) => key !== 'denavand_customers' && key !== 'denavand_deleted_custom_requests')))]
     );
     await connection.commit();
     res.set('Cache-Control', 'no-store');
