@@ -13,6 +13,7 @@ async function request(path, { method = 'GET', body, cookie, csrf } = {}) {
   const response = await fetch(base + path, {
     method,
     headers: {
+      ...(['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? { Origin: base } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(cookie ? { Cookie: cookie } : {}),
       ...(csrf ? { 'X-CSRF-Token': csrf } : {})
@@ -26,7 +27,7 @@ async function request(path, { method = 'GET', body, cookie, csrf } = {}) {
 
 const login = await fetch(base + '/api/admin/login', {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: { Origin: base, 'Content-Type': 'application/json' },
   body: JSON.stringify({ username, password })
 });
 assert(login.ok, 'Admin login failed in CRUD smoke test');
