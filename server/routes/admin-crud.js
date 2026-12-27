@@ -133,7 +133,7 @@ router.patch('/orders/:orderNumber', (req, res, next) => {
 }, requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
   const { status, notes } = req.body || {};
   if ((status !== undefined && !ORDER_STATUSES.has(status)) ||
-      (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000 || /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(notes))) ||
+      (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(notes))) ||
       (status === undefined && notes === undefined) ||
       Object.keys(req.body || {}).some(key => !['status','notes'].includes(key))) {
     return res.status(400).json({ error: 'INVALID_ORDER_UPDATE' });
