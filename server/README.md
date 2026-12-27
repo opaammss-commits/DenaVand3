@@ -13,9 +13,10 @@ The backend runs on Node.js + Express and uses MySQL through the `mysql2` promis
 1. Install dependencies: `npm install`
 2. Copy `.env.example` to `.env` and fill in the MySQL connection values.
 3. Create the database and application user in MySQL. Use a dedicated application user; do not use the MySQL root account.
-4. Apply schema migrations: `npm run db:migrate`
-5. Import the current prototype catalog into MySQL: `npm run db:seed`
-6. Start the API: `npm start`
+4. If the database host requires TLS, set `DB_SSL=true`. Keep certificate verification enabled in production and set `DB_SSL_CA` to the trusted CA certificate path if the host requires a custom CA.
+5. Apply schema migrations: `npm run db:migrate`
+6. Import the current prototype catalog into MySQL: `npm run db:seed`
+7. Start the API: `npm start`
 
 For local frontend work, run Vite separately with `npm run dev`. The API listens on `PORT` (3000 by default).
 
