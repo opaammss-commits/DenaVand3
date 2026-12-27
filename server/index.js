@@ -55,7 +55,10 @@ app.use((error, _req, res, _next) => {
   console.error('[api-error]', error);
   if (res.headersSent) return;
   const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
-  res.status(status).json({ error: status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_SERVER_ERROR' });
+  const publicCode = typeof error.publicCode === 'string' && /^[A-Z0-9_]{3,64}$/.test(error.publicCode)
+    ? error.publicCode
+    : (status === 400 ? 'INVALID_REQUEST' : 'INTERNAL_SERVER_ERROR');
+  res.status(status).json({ error: publicCode });
 });
 
 const server = app.listen(port, '0.0.0.0', () => {
