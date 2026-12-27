@@ -202,19 +202,19 @@ function renderOverview(el) {
 
   el.innerHTML = `
     <div class="notice-bar" style="margin-bottom:1.25rem;">
-      توجه: آمارها و سفارش‌های زیر داده‌های نمونه نمایشی برای بررسی ساختار داشبورد هستند. تغییرات محصولات، دسته‌ها، صفحه اصلی و سه تم در مرورگر ذخیره می‌شوند.
+      آمار محصولات، موجودی، سفارش‌ها و مشتریان از پایگاه داده دریافت می‌شوند. نمودار شش‌ماهه تا زمان ثبت داده‌های تحلیلی واقعی به‌صورت نمونه نمایش داده می‌شود.
     </div>
 
     <div class="kpi-grid">
       <div class="kpi-card"><div class="kpi-label">مجموع محصولات</div><div class="kpi-value">${toPersianDigits(products.length)}</div><div class="kpi-sub">${toPersianDigits(products.filter((p) => p.available).length)} محصول موجود</div></div>
-      <div class="kpi-card"><div class="kpi-label">کل سفارش‌ها (نمونه)</div><div class="kpi-value">${toPersianDigits(orders.length)}</div><div class="kpi-sub">در وضعیت‌های فعال و تکمیل‌شده</div></div>
-      <div class="kpi-card"><div class="kpi-label">جمع فروش نمایشی</div><div class="kpi-value" style="font-size:1.2rem;">${formatToman(totalSales)}</div><div class="kpi-sub">بر اساس سفارش‌های نمونه</div></div>
+      <div class="kpi-card"><div class="kpi-label">کل سفارش‌ها</div><div class="kpi-value">${toPersianDigits(orders.length)}</div><div class="kpi-sub">در وضعیت‌های فعال و تکمیل‌شده</div></div>
+      <div class="kpi-card"><div class="kpi-label">جمع فروش ثبت‌شده</div><div class="kpi-value" style="font-size:1.2rem;">${formatToman(totalSales)}</div><div class="kpi-sub">بر اساس سفارش‌های ثبت‌شده</div></div>
       <div class="kpi-card"><div class="kpi-label">کالاهای کم‌موجود</div><div class="kpi-value text-warning">${toPersianDigits(lowStock.length)}</div><div class="kpi-sub">موجودی ۵ عدد یا کمتر</div></div>
     </div>
 
     <div class="admin-grid-2">
       <div class="panel">
-        <h3 style="font-size:1rem;margin-bottom:0.5rem;">نمودار سفارش‌های ۶ ماهه (نمونه)</h3>
+        <h3 style="font-size:1rem;margin-bottom:0.5rem;">نمودار سفارش‌های ۶ ماهه (نمونه تحلیلی)</h3>
         <div class="chart-bars">
           ${DEMO_SALES_MONTHLY.map((m) => `
             <div class="chart-col">
@@ -238,7 +238,7 @@ function renderOverview(el) {
     </div>
 
     <div class="panel">
-      <h3 style="font-size:1rem;margin-bottom:1rem;">آخرین سفارش‌ها (نمونه)</h3>
+      <h3 style="font-size:1rem;margin-bottom:1rem;">آخرین سفارش‌ها</h3>
       <div class="table-wrap">
         <table class="admin-table">
           <thead><tr><th>شماره</th><th>مشتری</th><th>شهر</th><th>تاریخ</th><th>مبلغ</th><th>وضعیت</th></tr></thead>
