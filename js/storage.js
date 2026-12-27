@@ -251,7 +251,13 @@ export const Store = {
     return writeAdmin(KEYS.CUSTOM_REQUESTS, list);
   },
   deleteCustomRequest: (id) => {
-    const next = readAdmin(KEYS.CUSTOM_REQUESTS, []).filter((r) => r.id !== id);
+    const normalizedId = String(id);
+    const next = readAdmin(KEYS.CUSTOM_REQUESTS, []).filter((r) => String(r.id) !== normalizedId);
+    if (remoteAdmin) {
+      const deleted = Array.isArray(remoteAdmin.state.denavand_deleted_custom_requests)
+        ? remoteAdmin.state.denavand_deleted_custom_requests : [];
+      remoteAdmin.state.denavand_deleted_custom_requests = [...new Set([...deleted, normalizedId])];
+    }
     return writeAdmin(KEYS.CUSTOM_REQUESTS, next);
   },
 
