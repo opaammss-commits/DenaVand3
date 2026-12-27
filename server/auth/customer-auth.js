@@ -158,6 +158,7 @@ export async function requireCustomer(req, res, next) {
   }
 }
 export function requireCustomerCsrf(req, res, next) {
+  if (!assertSameOrigin(req, res)) return;
   if (!req.customerSession || !safeEqual(req.get('x-csrf-token') || '', req.customerSession.csrfToken)) {
     return res.status(403).json({ error: 'CSRF_VALIDATION_FAILED' });
   }
