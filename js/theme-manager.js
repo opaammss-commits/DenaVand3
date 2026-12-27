@@ -5,7 +5,8 @@
  */
 
 import { Store } from './storage.js';
-import { DEFAULT_THEMES, THEME_MODES } from '../data/theme-defaults.js';
+import { DEFAULT_THEMES, THEME_MODES, THEME_TOKEN_GROUPS } from '../data/theme-defaults.js';
+import { isValidHex } from './utils.js';
 
 function hexToRgba(hex, alpha) {
   if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return hex;
@@ -19,23 +20,30 @@ function hexToRgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+const ALLOWED_THEME_TOKENS = new Set(THEME_TOKEN_GROUPS.flatMap(group => group.tokens.map(token => token.key)));
+
+function safeColor(value, fallback) {
+  return isValidHex(value) ? value : fallback;
+}
+
 export function applyThemeTokens(mode, configOverride = null) {
   const cfg = configOverride || Store.getThemeConfig();
-  const tokens = cfg[mode] || DEFAULT_THEMES[mode] || DEFAULT_THEMES.dark;
+  const defaults = DEFAULT_THEMES[mode] || DEFAULT_THEMES.dark;
+  const tokens = cfg?.[mode] || defaults;
   const root = document.documentElement;
 
-  Object.entries(tokens).forEach(([key, value]) => {
-    if (!value) return;
-    if (key === '--header-bg' && value.startsWith('#')) {
+  for (const key of ALLOWED_THEME_TOKENS) {
+    const value = safeColor(tokens[key], defaults[key]);
+    if (key === '--header-bg') {
       root.style.setProperty(key, hexToRgba(value, 0.93));
-    } else if (key === '--hover-overlay' && value.startsWith('#')) {
+    } else if (key === '--hover-overlay') {
       root.style.setProperty(key, hexToRgba(value, 0.52));
-    } else if (key === '--shadow-color' && value.startsWith('#')) {
+    } else if (key === '--shadow-color') {
       root.style.setProperty(key, hexToRgba(value, mode === 'light' ? 0.1 : 0.42));
     } else {
       root.style.setProperty(key, value);
     }
-  });
+  }
 }
 
 let transitionTimer = null;
@@ -86,13 +94,15 @@ export function getThemeMode() {
 export function applyCustomizeBtnTokens(configOverride = null) {
   const cfg = configOverride || Store.getCustomizeBtnConfig();
   const root = document.documentElement;
-  root.style.setProperty('--cbtn-c1', cfg.color1 || '#c6a46c');
-  root.style.setProperty('--cbtn-c2', cfg.color2 || '#f0d59c');
-  root.style.setProperty('--cbtn-c3', cfg.color3 || '#9e6b43');
-  root.style.setProperty('--cbtn-bg', cfg.bgColor || '#17191f');
-  root.style.setProperty('--cbtn-text', cfg.textColor || '#faf6ee');
-  root.style.setProperty('--cbtn-speed', `${Number(cfg.speed) || 3.4}s`);
-  root.style.setProperty('--cbtn-glow', String(cfg.glowIntensity ?? 0.72));
+  root.style.setProperty('--cbtn-c1', safeColor(cfg.color1, '#c6a46c'));
+  root.style.setProperty('--cbtn-c2', safeColor(cfg.color2, '#f0d59c'));
+  root.style.setProperty('--cbtn-c3', safeColor(cfg.color3, '#9e6b43'));
+  root.style.setProperty('--cbtn-bg', safeColor(cfg.bgColor, '#17191f'));
+  root.style.setProperty('--cbtn-text', safeColor(cfg.textColor, '#faf6ee'));
+  const speed = Number(cfg.speed);
+  const glow = Number(cfg.glowIntensity);
+  root.style.setProperty('--cbtn-speed', `${Number.isFinite(speed) ? Math.min(8, Math.max(1.5, speed)) : 3.4}s`);
+  root.style.setProperty('--cbtn-glow', String(Number.isFinite(glow) ? Math.min(1, Math.max(0.2, glow)) : 0.72));
 }
 
 export function initTheme() {
