@@ -35,6 +35,8 @@ jobs:
       DB_USER: denavand_ci
       DB_PASSWORD: ci-only-password
       DB_CONNECTION_LIMIT: 3
+      DB_SSL: 'true'
+      DB_SSL_REJECT_UNAUTHORIZED: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
