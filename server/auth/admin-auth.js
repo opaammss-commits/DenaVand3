@@ -114,7 +114,30 @@ export function requireAdminPermission(permission) {
   };
 }
 
+function assertSameOrigin(req, res) {
+  const origin = req.get('origin');
+  if (!origin) {
+    if (req.get('sec-fetch-site') === 'cross-site') {
+      res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+      return false;
+    }
+    return true;
+  }
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== `${req.protocol}://${req.get('host')}`) {
+      res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+      return false;
+    }
+    return true;
+  } catch {
+    res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+    return false;
+  }
+}
+
 export function requireAdminCsrf(req, res, next) {
+  if (!assertSameOrigin(req, res)) return;
   if (!req.adminSession || !safeEqual(req.get('x-csrf-token') || '', req.adminSession.csrf || '')) {
     return res.status(403).json({ error: 'CSRF_VALIDATION_FAILED' });
   }
@@ -135,15 +158,7 @@ export function createAdminAuthRouter() {
   });
 
   router.post('/login', (req, res) => {
-    const origin = req.get('origin');
-    if (origin) {
-      try {
-        const parsedOrigin = new URL(origin);
-        if (parsedOrigin.origin !== `${req.protocol}://${req.get('host')}`) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
-      } catch {
-        return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
-      }
-    }
+    if (!assertSameOrigin(req, res)) return;
     const role = getAdminRole();
     if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD_HASH ||
         (process.env.ADMIN_SESSION_SECRET || '').length < 48 || !role) {
