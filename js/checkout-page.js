@@ -1,8 +1,7 @@
 /**
  * DENAVAND — Checkout Interface Controller (Ready for future Iranian Payment Gateway)
- * Authoritatively recalculates discounts from catalog & campaign rules on every render
- * and re-validates usage caps on submission before persisting order & redemptions.
- * Explicitly does NOT simulate real bank payment success.
+ * Uses server-loaded catalog data for a non-binding checkout preview.
+ * Does not create fake local orders or claim that a payment was made.
  */
 
 import { Store } from './storage.js';
