@@ -45,6 +45,7 @@ export async function loginAdmin(username, password) {
 
 export function saveAdminState(state) {
   const snapshot = structuredClone(state);
+  delete snapshot.denavand_customers;
   saveQueue = saveQueue.catch(() => {}).then(async () => {
     await request('/api/admin/state', {
       method: 'PUT',
