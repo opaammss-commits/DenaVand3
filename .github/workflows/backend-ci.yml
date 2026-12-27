@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/backend-foundation
+      - feature/admin-db-integration
   pull_request:
     branches:
       - main
@@ -46,6 +47,15 @@ jobs:
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run build
+      - name: Check JavaScript syntax
+        run: |
+          node --check server/auth/admin-auth.js
+          node --check server/routes/admin.js
+          node --check server/index.js
+          node --check js/admin.js
+          node --check js/admin-api.js
+          node --check js/admin-auth-ui.js
+          node --check js/storage.js
       - name: Verify API and MySQL integration
         shell: bash
         run: |
@@ -62,4 +72,6 @@ jobs:
           node --input-type=module -e "import fs from 'node:fs'; const h=JSON.parse(fs.readFileSync('/tmp/health.json','utf8')); if(h.status!=='ok'||h.database!=='connected') process.exit(1);"
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/products > /tmp/products.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/categories > /tmp/categories.json
+          ADMIN_STATUS=$(curl --silent --output /tmp/admin-state.json --write-out '%{http_code}' http://127.0.0.1:3210/api/admin/state)
+          test "$ADMIN_STATUS" = "401"
           node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('/tmp/products.json','utf8')); const c=JSON.parse(fs.readFileSync('/tmp/categories.json','utf8')); if(!Array.isArray(p.data)||p.data.length===0||!Array.isArray(c.data)||c.data.length===0) process.exit(1); console.log('Verified',p.data.length,'products and',c.data.length,'categories');"
