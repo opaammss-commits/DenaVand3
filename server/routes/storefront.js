@@ -122,6 +122,8 @@ router.post('/custom-requests', async (req, res, next) => {
       ['new', JSON.stringify(requestData)]
     );
     const code = `${isBulk ? 'BLK' : 'CST'}-${String(result.insertId).padStart(6, '0')}`;
+    requestData.code = code;
+    await connection.execute('UPDATE custom_requests SET request_data = ? WHERE id = ?', [JSON.stringify(requestData), result.insertId]);
     res.status(201).set('Cache-Control', 'no-store').json({
       data: { id: String(result.insertId), code }
     });
