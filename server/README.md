@@ -30,6 +30,15 @@ For local frontend work, run Vite separately with `npm run dev`. The API listens
 
 Responses use a `{ "data": ... }` envelope except health and error responses.
 
+## Secure admin setup
+
+1. Generate a password hash with `npm run admin:hash-password` (use a unique password with at least 14 characters).
+2. Generate `ADMIN_SESSION_SECRET` with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
+3. Set `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and `ADMIN_SESSION_SECRET` in the server environment. Never expose these values to Vite or commit them.
+4. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP.
+
+Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer data is read-only in this dashboard stage.
+
 ## Important implementation boundary
 
-This commit establishes the server, database pool, initial relational schema, migration runner, catalog seed command, and read-only catalog API. It does **not** yet connect the existing storefront/admin UI to these endpoints, implement customer/admin authentication, or accept orders/payments. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
+This branch adds a protected admin-state API and connects the management dashboard to MySQL-backed state. It does not yet implement customer authentication, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
