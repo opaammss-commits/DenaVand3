@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './db/pool.js';
 import healthRouter from './routes/health.js';
 import catalogRouter from './routes/catalog.js';
+import storefrontRouter from './routes/storefront.js';
 import adminRouter from './routes/admin.js';
 import { createAdminAuthRouter } from './auth/admin-auth.js';
 
@@ -28,6 +29,7 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '6mb' }));
 app.use('/api/health', healthRouter);
+app.use('/api/v1', storefrontRouter);
 app.use('/api/v1', catalogRouter);
 app.use('/api/admin', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api/admin', createAdminAuthRouter());

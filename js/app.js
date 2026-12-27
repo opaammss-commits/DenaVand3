@@ -5,6 +5,7 @@
 
 import { initTheme } from './theme-manager.js';
 import { Store } from './storage.js';
+import { showToast } from './utils.js';
 import { mountStoreShell } from './shell.js';
 import { initHomepage } from './homepage.js';
 import { initCatalogPage } from './filters.js';
@@ -21,18 +22,6 @@ import {
   formatRobotsDirective,
   resolveRedirect
 } from './seo-engine.js';
-
-initTheme();
-
-// Execute configured client-side redirects when visiting an old URL
-try {
-  const redir = resolveRedirect(`${window.location.pathname}${window.location.search}`, Store.getSeoRedirects());
-  if (redir && redir.destination && redir.destination !== `${window.location.pathname}${window.location.search}`) {
-    window.location.replace(redir.destination);
-  }
-} catch {
-  // ignore redirect check errors
-}
 
 function applyStaticPageSeo(page) {
   const globalSeo = Store.getSeoSettings();
@@ -71,12 +60,30 @@ function applyStaticPageSeo(page) {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const page = document.body.dataset.page || '';
 
   if (page !== 'admin') {
+    try {
+      await Store.initializePublicData();
+    } catch {
+      const main = document.querySelector('main') || document.body;
+      main.insertAdjacentHTML('afterbegin', '<div class="notice-bar notice-bar--warn" role="alert">ارتباط با سرور فروشگاه برقرار نشد. برای جلوگیری از نمایش قیمت یا موجودی قدیمی، اطلاعات فروشگاه بارگذاری نشده است. لطفاً بعداً دوباره تلاش کنید.</div>');
+      showToast('دریافت اطلاعات فروشگاه از سرور ناموفق بود.', 'error');
+    }
+    initTheme();
+    try {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      const redir = resolveRedirect(currentPath, Store.getSeoRedirects());
+      if (redir?.destination && redir.destination !== currentPath) {
+        window.location.replace(redir.destination);
+        return;
+      }
+    } catch { /* Ignore malformed redirect configuration. */ }
     mountStoreShell();
     applyStaticPageSeo(page);
+  } else {
+    initTheme();
   }
 
   switch (page) {

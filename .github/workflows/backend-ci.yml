@@ -5,6 +5,7 @@ on:
     branches:
       - feature/backend-foundation
       - feature/admin-db-integration
+      - feature/no-localstorage-dependency
   pull_request:
     branches:
       - main
@@ -55,11 +56,21 @@ jobs:
         run: |
           node --check server/auth/admin-auth.js
           node --check server/routes/admin.js
+          node --check server/routes/storefront.js
           node --check server/index.js
           node --check js/admin.js
           node --check js/admin-api.js
           node --check js/admin-auth-ui.js
           node --check js/storage.js
+          node --check js/app.js
+          node --check js/cart.js
+          node --check js/account-page.js
+          node --check js/checkout-page.js
+          node --check js/customize-page.js
+      - name: Enforce browser storage boundary
+        run: |
+          if grep -R -n 'localStorage' js --include='*.js' --exclude='storage.js'; then exit 1; fi
+          test "$(grep -o 'localStorage[.]' js/storage.js | wc -l)" -eq 2
       - name: Verify API and MySQL integration
         shell: bash
         run: |
@@ -77,12 +88,16 @@ jobs:
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/products > /tmp/products.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/categories > /tmp/categories.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/journal > /tmp/journal.json
+          curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/storefront > /tmp/storefront.json
+          node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/storefront.json','utf8')); if(!Array.isArray(s.data.denavand_products)||!s.data.denavand_products.length||!Array.isArray(s.data.denavand_categories)||!Array.isArray(s.data.denavand_journal)) process.exit(1);"
+          CUSTOM_STATUS=$(curl --silent --output /tmp/custom-request.json --write-out '%{http_code}' -H 'Content-Type: application/json' --data '{"productId":"dnv-101","customerName":"CI Test","customerPhone":"09123456789","details":"CI integration test custom request","note":"automated test"}' http://127.0.0.1:3210/api/v1/custom-requests)
+          test "$CUSTOM_STATUS" = "201"
           ADMIN_STATUS=$(curl --silent --output /tmp/admin-state.json --write-out '%{http_code}' http://127.0.0.1:3210/api/admin/state)
           test "$ADMIN_STATUS" = "401"
           curl --silent --show-error --fail --cookie-jar /tmp/admin-cookies -H 'Content-Type: application/json' --data '{"username":"ci-admin","password":"CI-only-admin-password-2026!"}' http://127.0.0.1:3210/api/admin/login > /tmp/admin-login.json
           CSRF_TOKEN=$(node --input-type=module -e "import fs from 'node:fs'; process.stdout.write(JSON.parse(fs.readFileSync('/tmp/admin-login.json','utf8')).csrfToken)")
           curl --silent --show-error --fail --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state > /tmp/admin-state.json
-          node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); if(!Array.isArray(s.data.denavand_products)||s.data.denavand_products.length===0||!Array.isArray(s.data.denavand_categories)||s.data.denavand_categories.length===0) process.exit(1);"
+          node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); if(!Array.isArray(s.data.denavand_products)||s.data.denavand_products.length===0||!Array.isArray(s.data.denavand_categories)||s.data.denavand_categories.length===0||!Array.isArray(s.data.denavand_custom_requests)||s.data.denavand_custom_requests.length!==1) process.exit(1);"
           BAD_CSRF=$(curl --silent --output /tmp/bad-csrf.json --write-out '%{http_code}' --cookie /tmp/admin-cookies -H 'Content-Type: application/json' -X PUT --data '{"data":{}}' http://127.0.0.1:3210/api/admin/state)
           test "$BAD_CSRF" = "403"
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); s.data.denavand_seo_settings={ciAdminStateWrite:true}; fs.writeFileSync('/tmp/admin-update.json',JSON.stringify({data:s.data}));"

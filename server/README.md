@@ -43,3 +43,13 @@ Admin state is read from and written to MySQL. Products and categories are mirro
 ## Important implementation boundary
 
 This branch adds a protected admin-state API and connects the management dashboard to MySQL-backed state. It does not yet implement customer authentication, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
+
+
+## Storefront data boundary
+
+- Public pages load products, categories, published journal entries, and approved public settings from `GET /api/v1/storefront` before rendering.
+- Business data is read from MySQL; browser storage is not used as a fallback for catalog, prices, stock, CMS settings, orders, customers, or customer requests.
+- Cart, wishlist, comparison, recently viewed items, search history, and applied coupon selection are temporary tab-session state in `sessionStorage` only. Cart prices and product details are revalidated against the current server catalog whenever the cart is read.
+- The only remaining `localStorage` value is the non-sensitive display-theme preference.
+- Customization and bulk-order inquiries are submitted to `POST /api/v1/custom-requests`, validated on the server, rate-limited per client IP, and stored in MySQL.
+- Customer login and order submission remain disabled until their server-side authentication and order/payment APIs are implemented; checkout is a non-persistent preview and does not create local demo orders.

@@ -8,7 +8,27 @@ import { formatToman, escapeHTML, toPersianDigits, renderMedia, showToast } from
 import { evaluateCartDiscounts } from './discount-engine.js';
 
 export function getCartItems() {
-  return Store.getCart();
+  const saved = Store.getCart();
+  if (Store.getPublicDataStatus() !== 'ready') return [];
+  const products = Store.getProducts();
+  const normalized = saved.map((item) => {
+    const product = products.find((entry) => String(entry.id) === String(item.id));
+    if (!product || product.available === false) return null;
+    const qty = Math.max(1, Math.min(100, Math.trunc(Number(item.qty) || 1)));
+    const color = item.color || product.colors?.[0]?.name || 'استاندارد';
+    const size = item.size || product.sizes?.[0] || 'استاندارد';
+    const customText = String(item.customText || '').slice(0, 120);
+    const variantPrice = Number(product.sizePrices?.[size]);
+    const price = Number.isSafeInteger(variantPrice) && variantPrice > 0 ? variantPrice : Number(product.price) || 0;
+    return {
+      variantKey: String(item.variantKey || [product.id, color, size, customText].join('|')),
+      id: product.id, code: product.code || '', title: product.title, price,
+      image: product.image || '', artPreset: product.artPreset || 'column-study',
+      color, size, customText, qty: product.stock > 0 ? Math.min(qty, product.stock) : qty
+    };
+  }).filter(Boolean);
+  if (JSON.stringify(saved) !== JSON.stringify(normalized)) Store.setCart(normalized);
+  return normalized;
 }
 
 export function getCartCount() {
