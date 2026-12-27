@@ -1,0 +1,142 @@
+import { Router } from 'express';
+import { pool } from '../db/pool.js';
+import { requireAdmin, requireAdminCsrf } from '../auth/admin-auth.js';
+
+const router = Router();
+const ORDER_STATUSES = new Set(['pending', 'processing', 'shipped', 'delivered', 'cancelled']);
+
+function badRequest(message = 'INVALID_REQUEST') {
+  return Object.assign(new Error(message), { status: 400 });
+}
+function normalizeText(value, max, required = false) {
+  if (typeof value !== 'string') throw badRequest();
+  const result = value.trim();
+  if ((required && !result) || result.length > max) throw badRequest();
+  return result;
+}
+function normalizeEmail(value) {
+  const email = value == null || value === '' ? null : normalizeText(value, 191).toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest();
+  return email;
+}
+function normalizePhone(value) {
+  const phone = value == null || value === '' ? null : String(value).replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
+  if (phone && !/^09\d{9}$/.test(phone)) throw badRequest();
+  return phone;
+}
+
+router.get('/customers', requireAdmin, async (_req, res, next) => {
+  try {
+    const [rows] = await pool.execute(`
+      SELECT c.id, c.name, c.email, c.phone, c.is_active, c.email_verified_at, c.phone_verified_at,
+        c.created_at, c.updated_at, COUNT(DISTINCT o.id) AS orders_count,
+        COALESCE(SUM(DISTINCT o.grand_total), 0) AS spent
+      FROM customers c LEFT JOIN orders o ON o.customer_id=c.id
+      GROUP BY c.id ORDER BY c.created_at DESC LIMIT 1000`);
+    const [addresses] = await pool.execute(
+      'SELECT id, customer_id, title, recipient_name, phone, province, city, address_line, postal_code, is_default FROM customer_addresses ORDER BY customer_id, is_default DESC, id'
+    );
+    const byCustomer = new Map();
+    for (const address of addresses) {
+      const key = String(address.customer_id);
+      if (!byCustomer.has(key)) byCustomer.set(key, []);
+      byCustomer.get(key).push(address);
+    }
+    res.set('Cache-Control', 'no-store').json({ data: rows.map(row => ({
+      id: String(row.id), name: row.name, email: row.email || '', phone: row.phone || '',
+      active: Boolean(row.is_active), orders: Number(row.orders_count || 0),
+      spent: Number(row.spent || 0), joined: row.created_at,
+      emailVerifiedAt: row.email_verified_at, phoneVerifiedAt: row.phone_verified_at,
+      addresses: byCustomer.get(String(row.id)) || []
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.post('/customers', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+  try {
+    const name = normalizeText(req.body?.name, 160, true);
+    const email = normalizeEmail(req.body?.email);
+    const phone = normalizePhone(req.body?.phone);
+    if (!email && !phone) throw badRequest();
+    const [result] = await pool.execute(
+      'INSERT INTO customers (name,email,phone,is_active) VALUES (?,?,?,1)', [name,email,phone]
+    );
+    res.status(201).set('Cache-Control','no-store').json({ data: { id: String(result.insertId) } });
+  } catch (error) { next(error); }
+});
+
+router.patch('/customers/:id', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+  if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'INVALID_CUSTOMER_ID' });
+  try {
+    const allowed = ['name','email','phone','active'];
+    if (!req.body || Object.keys(req.body).some(key => !allowed.includes(key)) || !Object.keys(req.body).length) throw badRequest();
+    const [existing] = await pool.execute('SELECT id FROM customers WHERE id=? LIMIT 1', [req.params.id]);
+    if (!existing.length) return res.status(404).json({ error: 'CUSTOMER_NOT_FOUND' });
+    const updates = [];
+    const values = [];
+    if ('name' in req.body) { updates.push('name=?'); values.push(normalizeText(req.body.name,160,true)); }
+    if ('email' in req.body) { updates.push('email=?'); values.push(normalizeEmail(req.body.email)); }
+    if ('phone' in req.body) { updates.push('phone=?'); values.push(normalizePhone(req.body.phone)); }
+    if ('active' in req.body) {
+      if (typeof req.body.active !== 'boolean') throw badRequest();
+      updates.push('is_active=?'); values.push(req.body.active ? 1 : 0);
+    }
+    if ('email' in req.body || 'phone' in req.body) {
+      const email = 'email' in req.body ? normalizeEmail(req.body.email) : undefined;
+      const phone = 'phone' in req.body ? normalizePhone(req.body.phone) : undefined;
+      if (email === null && phone === null) {
+        const [current] = await pool.execute('SELECT email,phone FROM customers WHERE id=?', [req.params.id]);
+        if (('email' in req.body && 'phone' in req.body) || (!current[0].email && !current[0].phone)) throw badRequest();
+      }
+    }
+    values.push(req.params.id);
+    await pool.execute(`UPDATE customers SET ${updates.join(',')} WHERE id=?`, values);
+    res.json({ saved: true });
+  } catch (error) { next(error); }
+});
+
+router.get('/orders/:orderNumber', requireAdmin, async (req, res, next) => {
+  try {
+    const [orders] = await pool.execute(
+      'SELECT id, order_number, customer_id, status, payment_status, subtotal, discount_total, shipping_total, grand_total, customer_snapshot, shipping_snapshot, notes, placed_at, created_at, updated_at FROM orders WHERE order_number=? LIMIT 1',
+      [req.params.orderNumber]
+    );
+    if (!orders.length) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    const order = orders[0];
+    const [items] = await pool.execute(
+      'SELECT product_id, sku_snapshot, title_snapshot, unit_price, quantity, line_total, options_snapshot FROM order_items WHERE order_id=? ORDER BY id',
+      [order.id]
+    );
+    res.set('Cache-Control','no-store').json({ data: {
+      id: order.order_number, customerId: order.customer_id == null ? null : String(order.customer_id),
+      status: order.status, paymentStatus: order.payment_status,
+      subtotal: Number(order.subtotal), discountTotal: Number(order.discount_total),
+      shippingTotal: Number(order.shipping_total), total: Number(order.grand_total),
+      customer: order.customer_snapshot, shipping: order.shipping_snapshot, notes: order.notes || '',
+      placedAt: order.placed_at, createdAt: order.created_at,
+      items: items.map(item => ({ ...item, unitPrice: Number(item.unit_price), quantity: Number(item.quantity), lineTotal: Number(item.line_total) }))
+    }});
+  } catch (error) { next(error); }
+});
+
+router.patch('/orders/:orderNumber', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+  const { status, notes } = req.body || {};
+  if ((status !== undefined && !ORDER_STATUSES.has(status)) ||
+      (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000)) ||
+      (status === undefined && notes === undefined) ||
+      Object.keys(req.body || {}).some(key => !['status','notes'].includes(key))) {
+    return res.status(400).json({ error: 'INVALID_ORDER_UPDATE' });
+  }
+  try {
+    const fields = [];
+    const values = [];
+    if (status !== undefined) { fields.push('status=?'); values.push(status); }
+    if (notes !== undefined) { fields.push('notes=?'); values.push(notes.trim()); }
+    values.push(req.params.orderNumber);
+    const [result] = await pool.execute(`UPDATE orders SET ${fields.join(',')} WHERE order_number=?`, values);
+    if (!result.affectedRows) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    res.json({ saved: true });
+  } catch (error) { next(error); }
+});
+
+export default router;
