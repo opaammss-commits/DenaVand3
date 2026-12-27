@@ -193,7 +193,7 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
     }
     if (Array.isArray(req.body.data.denavand_deleted_custom_requests)) {
       for (const id of req.body.data.denavand_deleted_custom_requests) {
-        if (/^\\d+$/.test(String(id))) await connection.execute('DELETE FROM custom_requests WHERE id = ?', [String(id)]);
+        if (/^\d+$/.test(String(id))) await connection.execute('DELETE FROM custom_requests WHERE id = ?', [String(id)]);
       }
     }
     if (Array.isArray(req.body.data.denavand_orders)) {
