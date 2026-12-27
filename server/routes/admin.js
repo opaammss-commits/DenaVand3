@@ -65,6 +65,7 @@ async function loadState(connection) {
       city: shipping.city || '',
       total: Number(row.grand_total || 0),
       status,
+      statusCode: row.status,
       statusKey,
       date: row.created_at ? new Date(row.created_at).toISOString().slice(0, 10) : ''
     };
@@ -202,7 +203,9 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
   try {
     connection = await pool.getConnection();
     await connection.beginTransaction();
-    await saveCatalog(connection, req.body.data);
+    if (Array.isArray(req.body.data.denavand_products) && Array.isArray(req.body.data.denavand_categories)) {
+      await saveCatalog(connection, req.body.data);
+    }
     if (Array.isArray(req.body.data.denavand_journal)) {
       if (req.body.data.denavand_journal.length > 1000) throw Object.assign(new Error('Journal size limit exceeded'), { status: 400 });
       const articleIds = new Set();
