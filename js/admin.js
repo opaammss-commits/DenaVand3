@@ -79,7 +79,7 @@ function mountAdmin() {
         </nav>
         <div class="admin-sidebar-foot">
           <a href="/index.html" class="btn btn-outline btn-sm btn-block">مشاهده فروشگاه</a>
-          <div class="text-muted" style="font-size:0.7rem;text-align:center;">داده‌های نمایشی · بدون احراز هویت سرور</div>
+          <div class="text-muted" style="font-size:0.7rem;text-align:center;">اتصال امن به سرور و پایگاه داده فعال است</div>
         </div>
       </aside>
 
