@@ -20,8 +20,15 @@ function normalizeEmail(value) {
   return email;
 }
 function normalizePhone(value) {
-  const phone = value == null || value === '' ? null : String(value).replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
-  if (phone && !/^09\d{9}$/.test(phone)) throw badRequest();
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string') throw badRequest();
+  let phone = value.trim()
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[\s()-]/g, '');
+  if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
+  else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
+  if (!/^09\d{9}$/.test(phone)) throw badRequest();
   return phone;
 }
 
@@ -93,7 +100,10 @@ router.patch('/customers/:id', requireAdmin, requireAdminPermission('customers:w
   } catch (error) { next(error); }
 });
 
-router.get('/orders/:orderNumber', (req, res, next) => {\n  if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });\n  next();\n}, requireAdmin, requireAdminPermission('orders:read'), async (req, res, next) => {
+router.get('/orders/:orderNumber', (req, res, next) => {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });
+  next();
+}, requireAdmin, requireAdminPermission('orders:read'), async (req, res, next) => {
   try {
     const [orders] = await pool.execute(
       'SELECT id, order_number, customer_id, status, payment_status, subtotal, discount_total, shipping_total, grand_total, customer_snapshot, shipping_snapshot, notes, placed_at, created_at, updated_at FROM orders WHERE order_number=? LIMIT 1',
@@ -117,7 +127,10 @@ router.get('/orders/:orderNumber', (req, res, next) => {\n  if (!/^[A-Za-z0-9_-]
   } catch (error) { next(error); }
 });
 
-router.patch('/orders/:orderNumber', (req, res, next) => {\n  if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });\n  next();\n}, requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
+router.patch('/orders/:orderNumber', (req, res, next) => {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });
+  next();
+}, requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
   const { status, notes } = req.body || {};
   if ((status !== undefined && !ORDER_STATUSES.has(status)) ||
       (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000 || /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(notes))) ||
