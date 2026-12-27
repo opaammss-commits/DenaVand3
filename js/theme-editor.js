@@ -40,7 +40,12 @@ export function renderThemeEditor(container) {
   }
 
   function renderPreviewHTML() {
-    const t = draft[editingMode];
+    const rawTokens = draft[editingMode] || {};
+    const defaults = DEFAULT_THEMES[editingMode] || DEFAULT_THEMES.dark;
+    const t = Object.fromEntries(Object.keys(defaults).map((key) => [
+      key,
+      isValidHex(rawTokens[key]) ? rawTokens[key] : defaults[key]
+    ]));
     return `
       <div style="background:${t['--bg-main']};color:${t['--text-primary']};font-family:var(--font-persian);direction:rtl;">
         <div style="background:${t['--header-bg']};border-bottom:1px solid ${t['--divider-color']};padding:12px 16px;display:flex;align-items:center;justify-content:space-between;">
