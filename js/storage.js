@@ -199,10 +199,10 @@ export const Store = {
   getDiscountSettings: () => ({ ...DEFAULT_DISCOUNT_SETTINGS, ...readAdmin(KEYS.DISCOUNT_SETTINGS, {}) }),
   setDiscountSettings: (cfg) => writeAdmin(KEYS.DISCOUNT_SETTINGS, { ...DEFAULT_DISCOUNT_SETTINGS, ...(cfg || {}) }),
   getAppliedCoupons: () => {
-    const list = readJSON(KEYS.APPLIED_COUPONS, []);
+    const list = readAdmin(KEYS.APPLIED_COUPONS, []);
     return Array.isArray(list) ? list.filter((c) => typeof c === 'string' && c.trim()) : [];
   },
-  setAppliedCoupons: (codes) => writeJSON(KEYS.APPLIED_COUPONS, [...new Set((Array.isArray(codes) ? codes : []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))]),
+  setAppliedCoupons: (codes) => writeAdmin(KEYS.APPLIED_COUPONS, [...new Set((Array.isArray(codes) ? codes : []).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean))]),
   getDiscountUsageLog: () => {
     const list = readAdmin(KEYS.DISCOUNT_USAGE_LOG, []);
     return Array.isArray(list) ? list : [];
@@ -274,7 +274,7 @@ export const Store = {
   // Advanced Manual SEO Management System (Zero AI)
   getSeoSettings: () => ({
     ...DEFAULT_SEO_SETTINGS,
-    ...(readJSON(KEYS.SEO_SETTINGS, {}) || {})
+    ...(readAdmin(KEYS.SEO_SETTINGS, {}) || {})
   }),
   setSeoSettings: (cfg) => writeAdmin(KEYS.SEO_SETTINGS, { ...DEFAULT_SEO_SETTINGS, ...(cfg || {}) }),
   getSeoPages: () => {
