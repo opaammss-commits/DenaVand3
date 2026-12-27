@@ -1,3 +1,5 @@
+import { hasAdminPermission } from '../auth/admin-auth.js';
+
 const base = `http://127.0.0.1:${process.env.PORT || 3210}`;
 const username = process.env.ADMIN_USERNAME;
 const password = process.env.ADMIN_PASSWORD;
@@ -5,6 +7,12 @@ const password = process.env.ADMIN_PASSWORD;
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
+
+assert(hasAdminPermission('owner', 'admin:state:write'), 'Owner role is missing full access');
+assert(hasAdminPermission('customer_support', 'customers:write') &&
+  !hasAdminPermission('customer_support', 'orders:write'), 'Customer support permission boundary is incorrect');
+assert(hasAdminPermission('order_manager', 'orders:write') &&
+  !hasAdminPermission('order_manager', 'customers:write'), 'Order manager permission boundary is incorrect');
 
 async function request(path, { method = 'GET', body, cookie, csrf } = {}) {
   const response = await fetch(base + path, {
@@ -47,6 +55,10 @@ assert(login.response.ok && login.cookie && login.payload.csrfToken, 'Restricted
 assert(login.payload.role === 'customer_support', 'API did not issue the configured customer_support role');
 const cookie = login.cookie;
 const csrf = login.payload.csrfToken;
+
+const adminCannotUseCustomerSession = await request('/api/customer/session', { cookie });
+assert(adminCannotUseCustomerSession.response.status === 401,
+  'An admin session was incorrectly accepted by a customer API');
 
 const session = await request('/api/admin/session', { cookie });
 assert(session.response.ok && session.payload.role === 'customer_support', 'Admin session did not preserve the signed role');
