@@ -5,6 +5,7 @@ on:
     branches:
       - feature/backend-foundation
       - feature/admin-db-integration
+      - feature/no-localstorage-dependency
   pull_request:
     branches:
       - main
