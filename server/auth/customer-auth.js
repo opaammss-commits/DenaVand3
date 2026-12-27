@@ -8,6 +8,7 @@ const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_cus
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 8;
+const DUMMY_SALT = Buffer.alloc(16, 0x5a);
 const attempts = new Map();
 
 function badRequest(code = 'INVALID_REQUEST') {
@@ -201,7 +202,50 @@ export function createCustomerAuthRouter() {
         [phone]
       );
       const customer = rows[0];
-      const valid = customer && password.length <= 256 && await verifyPassword(password, customer.password_hash);
+      let valid = false;
+      if (customer && password.length <= 256 && typeof customer.password_hash === 'string' && customer.password_hash.startsWith('scrypt
+      const csrfToken = await createSession(customer.id, res);
+      attempts.delete(key);
+      res.set('Cache-Control', 'no-store').json({
+        authenticated: true, csrfToken,
+        customer: {
+          id: String(customer.id), name: customer.name, email: customer.email || '',
+          phone: customer.phone, phoneVerified: Boolean(customer.phone_verified_at),
+          emailVerified: Boolean(customer.email_verified_at)
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/session', requireCustomer, (req, res) => {
+    res.set('Cache-Control', 'no-store').json({
+      authenticated: true, csrfToken: req.customerSession.csrfToken,
+      customer: req.customerSession.customer
+    });
+  });
+
+  router.post('/logout', requireCustomer, requireCustomerCsrf, async (req, res, next) => {
+    try {
+      await pool.execute(
+        'UPDATE customer_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL',
+        [req.customerSession.sessionId]
+      );
+      setSessionCookie(res, '', 0);
+      res.set('Cache-Control', 'no-store').status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}
+)) {
+        valid = await verifyPassword(password, customer.password_hash);
+      } else {
+        await scryptAsync(password.slice(0, 256), DUMMY_SALT, 64);
+      }
       if (!valid) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
       const csrfToken = await createSession(customer.id, res);
       attempts.delete(key);
