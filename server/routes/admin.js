@@ -4,7 +4,7 @@ import { requireAdmin, requireAdminCsrf } from '../auth/admin-auth.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
-const MAX_STATE_BYTES = 900 * 1024;
+const MAX_STATE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_KEYS = new Set([
   'denavand_products', 'denavand_categories', 'denavand_journal', 'denavand_orders',
   'denavand_coupons', 'denavand_discount_campaigns', 'denavand_discount_settings',
