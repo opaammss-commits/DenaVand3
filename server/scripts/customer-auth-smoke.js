@@ -7,6 +7,7 @@ async function request(path, { method = 'GET', body, cookie, csrf } = {}) {
   const response = await fetch(base + path, {
     method,
     headers: {
+      ...(['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? { Origin: base } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...(cookie ? { Cookie: cookie } : {}),
       ...(csrf ? { 'X-CSRF-Token': csrf } : {})

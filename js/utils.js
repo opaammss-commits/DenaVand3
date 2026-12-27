@@ -276,10 +276,11 @@ export function renderProductArtSVG(preset = 'column-study', label = 'DENAVAND')
 
 export function renderMedia(item, alt = '') {
   const safeAlt = escapeHTML(alt || item?.title || 'اثر دِناوند');
-  if (item?.image) {
-    return `<img src="${escapeHTML(item.image)}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" />`;
+  const safeImage = sanitizeSafeImgSrc(item?.image);
+  if (safeImage) {
+    return `<img src="${escapeHTML(safeImage)}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" />`;
   }
-  return renderProductArtSVG(item?.artPreset || 'column-study', safeAlt);
+  return renderProductArtSVG(item?.artPreset || 'column-study', alt || item?.title || 'اثر دِناوند');
 }
 
 export function sanitizeSafeHref(raw) {

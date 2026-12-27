@@ -13,11 +13,22 @@ function parsePayload(value) {
 
 router.get('/products', async (req, res, next) => {
   try {
-    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit || '50', 10) || 50));
+    const rawLimit = req.query.limit === undefined ? '50' : req.query.limit;
+    if (typeof rawLimit !== 'string' || !/^\d{1,3}$/.test(rawLimit)) {
+      return res.status(400).json({ error: 'INVALID_PRODUCT_LIMIT' });
+    }
+    const parsedLimit = Number(rawLimit);
+    if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+      return res.status(400).json({ error: 'INVALID_PRODUCT_LIMIT' });
+    }
+    const limit = parsedLimit;
     const values = [];
     let where = 'WHERE is_active = 1';
 
-    if (typeof req.query.category === 'string' && req.query.category.trim()) {
+    if (req.query.category !== undefined) {
+      if (typeof req.query.category !== 'string' || !req.query.category.trim() || req.query.category.length > 100) {
+        return res.status(400).json({ error: 'INVALID_CATEGORY_FILTER' });
+      }
       where += ' AND category_id = ?';
       values.push(req.query.category.trim());
     }
@@ -33,7 +44,7 @@ router.get('/products', async (req, res, next) => {
   }
 });
 
-router.get('/products/:id', async (req, res, next) => {
+router.get('/products/:id', (req, res, next) => { if (!/^[A-Za-z0-9_-]{1,100}$/.test(req.params.id)) return res.status(400).json({ error: 'INVALID_PRODUCT_ID' }); next(); }, async (req, res, next) => {
   try {
     const [rows] = await pool.execute(
       'SELECT payload FROM products WHERE id = ? AND is_active = 1 LIMIT 1',
