@@ -48,8 +48,8 @@ function hashToken(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 function safeEqual(left, right) {
-  const a = Buffer.from(String(left));
-  const b = Buffer.from(String(right));
+  const a = Buffer.isBuffer(left) ? left : Buffer.from(String(left));
+  const b = Buffer.isBuffer(right) ? right : Buffer.from(String(right));
   return a.length === b.length && timingSafeEqual(a, b);
 }
 async function hashPassword(password) {
