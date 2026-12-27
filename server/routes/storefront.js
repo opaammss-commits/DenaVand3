@@ -59,10 +59,9 @@ router.get('/storefront', async (_req, res, next) => {
       }
     }
     if (Array.isArray(settings.denavand_discount_campaigns)) {
-      settings.denavand_discount_campaigns = settings.denavand_discount_campaigns.map((campaign) => ({
-        ...campaign,
-        eligibleCustomers: []
-      }));
+      settings.denavand_discount_campaigns = settings.denavand_discount_campaigns
+        .filter((campaign) => !Array.isArray(campaign.eligibleCustomers) || campaign.eligibleCustomers.length === 0)
+        .map((campaign) => ({ ...campaign, eligibleCustomers: [] }));
     }
     res.set('Cache-Control', 'no-store');
     res.json({
