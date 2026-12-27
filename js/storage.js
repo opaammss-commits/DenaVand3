@@ -7,13 +7,11 @@
  */
 
 import {
-  DEMO_COUPONS,
   DEFAULT_HOMEPAGE_CONFIG,
   DEFAULT_SITE_SETTINGS,
   DEFAULT_CUSTOMIZE_BTN_CONFIG,
   DEFAULT_TRUST_MODAL_CONFIG,
   DEFAULT_DISCOUNT_SETTINGS,
-  INITIAL_DISCOUNT_CAMPAIGNS
 } from '../data/admin-demo.js';
 import { DEFAULT_THEMES } from '../data/theme-defaults.js';
 import { DEFAULT_SEO_SETTINGS, DEFAULT_STATIC_PAGES_SEO } from './seo-engine.js';
@@ -182,64 +180,17 @@ export const Store = {
   },
   clearSearchHistory: () => writeSessionJSON(KEYS.SEARCH_HISTORY, []),
 
-  // Orders & Coupons (Demo)
+  // Orders & Coupons (server-owned)
   getOrders: () => readAdmin(KEYS.ORDERS, []),
   getCustomers: () => readAdmin('denavand_customers', []),
   setOrders: (orders) => writeAdmin(KEYS.ORDERS, orders),
-  getCoupons: () => readAdmin(KEYS.COUPONS, remoteAdmin ? DEMO_COUPONS : []),
+  getCoupons: () => readAdmin(KEYS.COUPONS, []),
   setCoupons: (coupons) => writeAdmin(KEYS.COUPONS, coupons),
 
-  // Advanced Discount Management System (API-Ready Repository)
+  // Advanced Discount Management System (server-owned configuration)
   getDiscountCampaigns: () => {
-    const saved = readAdmin(KEYS.DISCOUNT_CAMPAIGNS, null);
-    if (Array.isArray(saved)) return saved;
-    if (!remoteAdmin) return [];
-    const seeded = structuredClone(INITIAL_DISCOUNT_CAMPAIGNS);
-    const existingCodes = new Set(
-      seeded.flatMap((c) => (Array.isArray(c.coupons) ? c.coupons.map((cp) => String(cp.code || '').toUpperCase()) : []))
-    );
-    const legacy = readAdmin(KEYS.COUPONS, []);
-    if (Array.isArray(legacy)) {
-      legacy.forEach((lc, idx) => {
-        const code = String(lc?.code || '').trim().toUpperCase();
-        if (!code || existingCodes.has(code)) return;
-        existingCodes.add(code);
-        seeded.push({
-          id: `cmp-legacy-${idx}-${code.toLowerCase()}`,
-          title: lc.note || `کد تخفیف ${code}`,
-          description: 'منتقل‌شده از بخش تخفیف‌ها و کدها',
-          application: 'coupon',
-          type: lc.type === 'fixed' ? 'fixed' : 'percent',
-          value: Number(lc.value) || 0,
-          maxDiscountAmount: 0,
-          scope: 'store',
-          active: lc.active !== false,
-          stackable: false,
-          priority: 50,
-          minOrderAmount: Number(lc.minOrder) || 0,
-          minQuantity: 1,
-          startDate: '',
-          startTime: '00:00',
-          endDate: '',
-          endTime: '23:59',
-          maxTotalUsage: 0,
-          maxUsagePerCustomer: 0,
-          firstPurchaseOnly: false,
-          eligibleProducts: [],
-          excludedProducts: [],
-          eligibleCategories: [],
-          eligibleCustomers: [],
-          usedCount: 0,
-          totalDiscountGranted: 0,
-          revenueGenerated: 0,
-          ordersCount: 0,
-          coupons: [{ code, active: lc.active !== false, maxUsage: 0, usedCount: 0, createdAt: new Date().toISOString() }],
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-      });
-    }
-    return seeded;
+    const saved = readAdmin(KEYS.DISCOUNT_CAMPAIGNS, []);
+    return Array.isArray(saved) ? saved : [];
   },
   setDiscountCampaigns: (list) => writeAdmin(KEYS.DISCOUNT_CAMPAIGNS, Array.isArray(list) ? list : []),
   getDiscountSettings: () => ({ ...DEFAULT_DISCOUNT_SETTINGS, ...readAdmin(KEYS.DISCOUNT_SETTINGS, {}) }),
