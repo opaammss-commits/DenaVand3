@@ -93,11 +93,22 @@ async function loadState(connection) {
 async function saveCatalog(connection, state) {
   const categories = Array.isArray(state.denavand_categories) ? state.denavand_categories : [];
   const products = Array.isArray(state.denavand_products) ? state.denavand_products : [];
+  if (categories.length > 500 || products.length > 5000) {
+    throw Object.assign(new Error('Catalog size limit exceeded'), { status: 400 });
+  }
+  const categoryIds = new Set();
+  const categorySlugs = new Set();
 
   for (let i = 0; i < categories.length; i += 1) {
     const c = categories[i];
     if (!c || !c.id || !c.name) throw Object.assign(new Error('Invalid category payload'), { status: 400 });
+    const id = String(c.id);
     const slug = cleanSlug(c.slug || c.id, `category-${i + 1}`);
+    if (id.length > 100 || String(c.name).length > 255 || categoryIds.has(id) || categorySlugs.has(slug)) {
+      throw Object.assign(new Error('Duplicate or invalid category'), { status: 400 });
+    }
+    categoryIds.add(id);
+    categorySlugs.add(slug);
     await connection.execute(
       `INSERT INTO categories (id, slug, name, parent_id, sort_order, is_active, payload)
        VALUES (?, ?, ?, NULL, ?, ?, ?)
@@ -116,10 +127,22 @@ async function saveCatalog(connection, state) {
     }
   }
 
+  const productIdsSeen = new Set();
+  const productSlugsSeen = new Set();
+  const productSkusSeen = new Set();
   for (let i = 0; i < products.length; i += 1) {
     const p = products[i];
     if (!p || !p.id || !p.title) throw Object.assign(new Error('Invalid product payload'), { status: 400 });
+    const id = String(p.id);
     const slug = cleanSlug(p.slug || p.code || p.id, `product-${i + 1}`);
+    const sku = p.code ? String(p.code).slice(0, 100) : null;
+    if (id.length > 100 || String(p.title).length > 255 || (sku && sku.length > 100) ||
+        productIdsSeen.has(id) || productSlugsSeen.has(slug) || (sku && productSkusSeen.has(sku))) {
+      throw Object.assign(new Error('Duplicate or invalid product'), { status: 400 });
+    }
+    productIdsSeen.add(id);
+    productSlugsSeen.add(slug);
+    if (sku) productSkusSeen.add(sku);
     const category = categories.find((c) => c.slug === p.category || c.id === p.category || c.id === p.categoryId);
     const categoryId = category?.id || null;
     const price = Number(p.price);
@@ -136,7 +159,7 @@ async function saveCatalog(connection, state) {
        ON DUPLICATE KEY UPDATE sku=VALUES(sku), slug=VALUES(slug), title=VALUES(title),
        category_id=VALUES(category_id), price=VALUES(price), stock=VALUES(stock),
        is_active=VALUES(is_active), payload=VALUES(payload)`,
-      [String(p.id), p.code ? String(p.code).slice(0,100) : null, slug, String(p.title).slice(0,255),
+      [id, sku, slug, String(p.title).slice(0,255),
         categoryId, price, stock, p.available === false ? 0 : 1, JSON.stringify(p)]
     );
   }
@@ -180,15 +203,30 @@ router.put('/state', requireAdmin, requireAdminCsrf, async (req, res, next) => {
     await connection.beginTransaction();
     await saveCatalog(connection, req.body.data);
     if (Array.isArray(req.body.data.denavand_journal)) {
-      await connection.execute('DELETE FROM journal_items');
+      if (req.body.data.denavand_journal.length > 1000) throw Object.assign(new Error('Journal size limit exceeded'), { status: 400 });
+      const articleIds = new Set();
+      const articleSlugs = new Set();
       for (const article of req.body.data.denavand_journal) {
         if (!article?.id || !article?.title) throw Object.assign(new Error('Invalid article payload'), { status: 400 });
+        const id = String(article.id);
         const slug = cleanSlug(article.slug || article.id, String(article.id));
+        if (id.length > 100 || String(article.title).length > 255 || articleIds.has(id) || articleSlugs.has(slug)) {
+          throw Object.assign(new Error('Duplicate or invalid article'), { status: 400 });
+        }
+        articleIds.add(id);
+        articleSlugs.add(slug);
         const status = article.status === 'draft' ? 'draft' : 'published';
         await connection.execute(
-          'INSERT INTO journal_items (id, slug, title, status, published_at, payload) VALUES (?, ?, ?, ?, ?, ?)',
-          [String(article.id), slug, String(article.title).slice(0, 255), status, status === 'published' ? new Date() : null, JSON.stringify(article)]
+          `INSERT INTO journal_items (id, slug, title, status, published_at, payload) VALUES (?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE slug=VALUES(slug), title=VALUES(title), status=VALUES(status), payload=VALUES(payload)`,
+          [id, slug, String(article.title).slice(0, 255), status, status === 'published' ? new Date() : null, JSON.stringify(article)]
         );
+      }
+      if (articleIds.size) {
+        const placeholders = [...articleIds].map(() => '?').join(',');
+        await connection.execute(`DELETE FROM journal_items WHERE id NOT IN (${placeholders})`, [...articleIds]);
+      } else {
+        await connection.execute('DELETE FROM journal_items');
       }
     }
     if (Array.isArray(req.body.data.denavand_deleted_custom_requests)) {
