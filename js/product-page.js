@@ -8,6 +8,7 @@ import { ICONS } from './icons.js';
 import {
   escapeHTML,
   sanitizeSafeImgSrc,
+  isValidHex,
   formatToman,
   getParam,
   toPersianDigits,
@@ -162,7 +163,7 @@ export function initProductDetailPage() {
             <div class="swatch-row">
               ${product.colors.map((c, i) => `
                 <button type="button" class="swatch-btn ${i === 0 ? 'active' : ''}" data-pdp-color="${escapeHTML(c.name)}">
-                  <span class="swatch-color" style="background:${escapeHTML(c.hex)}"></span>
+                  <span class="swatch-color" style="background:${isValidHex(c.hex) ? c.hex : '#c6a46c'}"></span>
                   ${escapeHTML(c.name)}
                 </button>`).join('')}
             </div>
