@@ -8,6 +8,7 @@ on:
       - feature/no-localstorage-dependency
       - feature/admin-full-crud
       - feature/customer-auth-security
+      - feature/server-side-access-control
   pull_request:
     branches:
       - main
@@ -75,6 +76,7 @@ jobs:
           node --check server/routes/admin-crud.js
           node --check server/scripts/admin-crud-smoke.js
           node --check server/scripts/customer-auth-smoke.js
+          node --check server/scripts/access-control-smoke.js
           node --check server/routes/storefront.js
           node --check server/index.js
           node --check js/admin.js
@@ -96,7 +98,9 @@ jobs:
           set -euo pipefail
           node server/index.js > /tmp/denavand-api.log 2>&1 &
           API_PID=$!
-          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+          SUPPORT_API_PID=''
+          cleanup() { if [ -n "$SUPPORT_API_PID" ]; then kill "$SUPPORT_API_PID" 2>/dev/null || true; fi; kill "$API_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
           for attempt in {1..30}; do
             if curl --silent --fail http://127.0.0.1:3210/api/health > /tmp/health.json; then
               break
@@ -130,4 +134,19 @@ jobs:
           curl --silent --show-error --fail --cookie /tmp/admin-cookies --cookie-jar /tmp/admin-cookies -H "X-CSRF-Token: $CSRF_TOKEN" -X POST http://127.0.0.1:3210/api/admin/logout
           LOGGED_OUT=$(curl --silent --output /tmp/admin-logged-out.json --write-out '%{http_code}' --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state)
           test "$LOGGED_OUT" = "401"
+
+          # Restart with a restricted server-side role and verify allowed/denied API actions.
+          kill "$API_PID" 2>/dev/null || true
+          wait "$API_PID" 2>/dev/null || true
+          ADMIN_ROLE=customer_support node server/index.js > /tmp/denavand-api-support.log 2>&1 &
+          SUPPORT_API_PID=$!
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:3210/api/health > /tmp/health-support.json; then
+              break
+            fi
+            sleep 2
+          done
+          node --input-type=module -e "import fs from 'node:fs'; const h=JSON.parse(fs.readFileSync('/tmp/health-support.json','utf8')); if(h.status!=='ok'||h.database!=='connected') process.exit(1);"
+          node server/scripts/access-control-smoke.js
+
           node --input-type=module -e "import fs from 'node:fs'; const p=JSON.parse(fs.readFileSync('/tmp/products.json','utf8')); const c=JSON.parse(fs.readFileSync('/tmp/categories.json','utf8')); const j=JSON.parse(fs.readFileSync('/tmp/journal.json','utf8')); if(!Array.isArray(p.data)||p.data.length===0||!Array.isArray(c.data)||c.data.length===0||!Array.isArray(j.data)||j.data.length===0) process.exit(1); console.log('Verified',p.data.length,'products,',c.data.length,'categories and',j.data.length,'journal articles');"
