@@ -8,11 +8,10 @@
 import { Store } from './storage.js';
 import { IRAN_PROVINCES } from '../data/admin-demo.js';
 import { escapeHTML, formatToman, toEnglishDigits, toPersianDigits, showToast } from './utils.js';
-import { getCartItems, clearCart } from './cart.js';
+import { getCartItems } from './cart.js';
 import {
   evaluateCartDiscounts,
   normalizeCode,
-  recordDiscountRedemptions,
   validateSingleCoupon
 } from './discount-engine.js';
 
@@ -96,7 +95,7 @@ export function initCheckoutPage() {
 
     root.innerHTML = `
       <div class="notice-bar notice-bar--warn" style="margin-bottom:1.5rem;">
-        توجه: این صفحه یک پیش‌نمایش آماده برای اتصال به درگاه پرداخت بانکی ایران (شاپرک) در سمت سرور است. ثبت پیش‌نویس، محاسبه و ثبت مصرف کد تخفیف به‌صورت واقعی در مخزن محلی انجام می‌شود، اما هیچ پرداخت بانکی واقعی صورت نمی‌گیرد.
+        توجه: این صفحه یک پیش‌نمایش آماده برای اتصال به درگاه پرداخت بانکی ایران (شاپرک) در سمت سرور است. این صفحه فعلاً فقط پیش‌نمایش و اعتبارسنجی اولیه فرم است. سفارش، مصرف تخفیف یا اطلاعات گیرنده در هیچ مخزن محلی یا سروری ثبت نمی‌شود؛ ثبت واقعی پس از تکمیل API سفارش و درگاه پرداخت فعال خواهد شد.
       </div>
 
       <form id="checkout-form" novalidate>
@@ -226,7 +225,7 @@ export function initCheckoutPage() {
                   </span>`).join('')}
               </div>` : ''}
 
-            <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:1.25rem;">اعتبارسنجی و ثبت پیش‌نویس سفارش</button>
+            <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:1.25rem;">بررسی اطلاعات (ثبت سفارش هنوز فعال نیست)</button>
           </div>
         </div>
       </form>
@@ -316,128 +315,11 @@ export function initCheckoutPage() {
         return;
       }
 
-      // Authoritative re-validation with real customer identity right before committing
-      const customerObj = {
-        id: Store.getAccount()?.id || '',
-        name,
-        email: Store.getAccount()?.email || '',
-        phone
-      };
-      const appliedCodes = Store.getAppliedCoupons();
-      const campaignsNow = Store.getDiscountCampaigns();
-      const usageLogNow = Store.getDiscountUsageLog();
-      const ordersNow = Store.getOrders();
-
-      const finalEval = evaluateCartDiscounts({
-        items,
-        products: Store.getProducts(),
-        couponCodes: appliedCodes,
-        customer: customerObj,
-        orders: ordersNow,
-        campaigns: campaignsNow,
-        settings: Store.getDiscountSettings(),
-        usageLog: usageLogNow
-      });
-
-      // Block submit if user had a coupon applied that is ineligible for THIS phone/customer
-      const newlyRejected = finalEval.rejectedCoupons.filter((r) => appliedCodes.includes(r.code));
-      if (newlyRejected.length > 0) {
-        couponFeedback = { type: 'error', text: `کد «${newlyRejected[0].code}» برای این سفارش معتبر نیست: ${newlyRejected[0].message}` };
-        showToast(couponFeedback.text, 'error');
-        render();
-        return;
+      const result = document.getElementById('checkout-result');
+      if (result) {
+        result.innerHTML = '<div class="notice-bar notice-bar--warn" role="status">اطلاعات فرم از نظر اولیه بررسی شد؛ اما هنوز هیچ سفارش یا پرداختی ثبت نشده است. اتصال ثبت سفارش امن و درگاه پرداخت در مرحله بعد انجام می‌شود.</div>';
       }
-
-      const finalShip = calcShipping(finalEval.finalSubtotal);
-      const finalTotal = Math.max(0, finalEval.finalSubtotal + finalShip);
-      const orderId = `DNV-${Math.floor(2100 + Math.random() * 7800)}`;
-
-      // Atomic redemption guard
-      const redemption = recordDiscountRedemptions({
-        orderId,
-        orderTotal: finalTotal,
-        customer: customerObj,
-        evaluation: finalEval,
-        campaigns: campaignsNow,
-        usageLog: usageLogNow
-      });
-
-      if (!redemption.ok) {
-        couponFeedback = { type: 'error', text: redemption.error };
-        showToast(redemption.error, 'error');
-        render();
-        return;
-      }
-
-      const jalaliDate = (() => {
-        try {
-          return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-        } catch {
-          return new Date().toISOString().slice(0, 10);
-        }
-      })();
-
-      const orderRecord = {
-        id: orderId,
-        customer: name,
-        customerId: customerObj.id,
-        email: customerObj.email,
-        phone: toPersianDigits(phone),
-        city: formState.city || formState.province,
-        province: formState.province,
-        address,
-        postalCode: postal,
-        note: formState.note,
-        date: jalaliDate,
-        itemsCount: finalEval.totalQuantity,
-        subtotal: finalEval.rawSubtotal,
-        discountAmount: finalEval.totalDiscount,
-        shippingCost: finalShip,
-        total: finalTotal,
-        appliedDiscounts: finalEval.appliedDiscounts,
-        status: 'پیش‌نویس در انتظار پرداخت',
-        statusKey: 'warning',
-        items: finalEval.lines.map((l) => ({
-          id: l.id,
-          title: l.title,
-          qty: l.qty,
-          price: l.unitPrice,
-          discount: l.lineDiscount
-        }))
-      };
-
-      // Persist campaigns, usage log, and order record
-      Store.setDiscountCampaigns(redemption.nextCampaigns);
-      if (redemption.newLogEntries.length) {
-        Store.addDiscountUsageEntries(redemption.newLogEntries);
-      }
-      Store.setOrders([orderRecord, ...ordersNow]);
-      Store.setAppliedCoupons([]);
-      clearCart();
-
-      root.innerHTML = `
-        <div class="panel" style="border-color:var(--brand-primary);">
-          <h2 style="font-size:1.25rem;margin-bottom:0.5rem;">پیش‌نویس سفارش با موفقیت ثبت شد</h2>
-          <p style="font-size:0.88rem;margin-bottom:1rem;">
-            اطلاعات سفارش و تخفیف‌ها به‌صورت کامل اعتبارسنجی و با شناسه <strong class="mono">${escapeHTML(orderId)}</strong> ثبت شدند. در نسخه متصل به سرور بانکی، این فاکتور به درگاه پرداخت منتقل می‌شود.
-          </p>
-          <div class="summary-row"><span>تحویل‌گیرنده</span><span>${escapeHTML(name)} · ${escapeHTML(toPersianDigits(phone))}</span></div>
-          <div class="summary-row"><span>مقصد</span><span>${escapeHTML(formState.province)}، ${escapeHTML(formState.city)}</span></div>
-          <div class="summary-row"><span>جمع کالاها</span><span class="tabular">${formatToman(finalEval.rawSubtotal)}</span></div>
-          ${finalEval.totalDiscount > 0 ? `
-            <div class="summary-row text-success">
-              <span>مجموع تخفیف (${finalEval.appliedDiscounts.map((d) => d.couponCode || d.title).map(escapeHTML).join('، ')})</span>
-              <strong class="tabular">- ${formatToman(finalEval.totalDiscount)}</strong>
-            </div>` : ''}
-          <div class="summary-row"><span>هزینه ارسال</span><span class="tabular">${finalShip === 0 ? 'رایگان' : formatToman(finalShip)}</span></div>
-          <div class="summary-row summary-row--total"><span>مبلغ نهایی فاکتور</span><strong class="tabular text-brand">${formatToman(finalTotal)}</strong></div>
-          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:1.25rem;">
-            <a href="/pages/shop.html" class="btn btn-primary btn-sm">بازگشت به فروشگاه</a>
-            <a href="/pages/admin.html" class="btn btn-outline btn-sm">مشاهده در پنل مدیریت</a>
-          </div>
-        </div>`;
-      root.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      showToast('پیش‌نویس سفارش و مصرف تخفیف ثبت شد.', 'success');
+      showToast('فرم بررسی شد؛ سفارش هنوز ثبت نشده است.', 'info');
     });
   }
 
