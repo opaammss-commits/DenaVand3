@@ -1329,19 +1329,20 @@ function renderOrdersSection(el) {
       const [status, statusKey] = e.target.value.split('|');
       const next = Store.getOrders().map((o) => (o.id === sel.dataset.orderStatus ? { ...o, status, statusKey } : o));
       Store.setOrders(next);
-      showToast('وضعیت سفارش نمونه به‌روزرسانی شد.', 'success');
+      showToast('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.', 'success');
     })
   );
 }
 
 function renderCustomersSection(el) {
+  const customers = Store.getCustomers();
   el.innerHTML = `
-    <div class="notice-bar" style="margin-bottom:1rem;">داده‌های مشتریان در این بخش کاملاً نمایشی است.</div>
+    <div class="notice-bar" style="margin-bottom:1rem;">اطلاعات مشتریان از پایگاه داده دریافت می‌شود؛ ویرایش حساب مشتری در این مرحله غیرفعال است.</div>
     <div class="table-wrap">
       <table class="admin-table">
         <thead><tr><th>نام</th><th>ایمیل</th><th>شهر</th><th>سفارش‌ها</th><th>جمع خرید</th><th>عضویت</th></tr></thead>
         <tbody>
-          ${DEMO_CUSTOMERS.map((c) => `
+          ${customers.map((c) => `
             <tr>
               <td><strong>${escapeHTML(c.name)}</strong></td>
               <td class="mono">${escapeHTML(c.email)}</td>
