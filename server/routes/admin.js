@@ -104,7 +104,7 @@ async function saveCatalog(connection, state) {
        ON DUPLICATE KEY UPDATE slug=VALUES(slug), name=VALUES(name), parent_id=NULL,
        sort_order=VALUES(sort_order), is_active=VALUES(is_active), payload=VALUES(payload)`,
       [String(c.id), slug, String(c.name).slice(0,255),
-        Number.isFinite(Number(c.sortOrder ?? c.sort_order)) ? Number(c.sortOrder ?? c.sort_order) : i,
+        Number.isFinite(Number(c.order ?? c.sortOrder ?? c.sort_order)) ? Number(c.sortOrder ?? c.sort_order) : i,
         c.active === false ? 0 : 1, JSON.stringify(c)]
     );
   }
