@@ -31,8 +31,8 @@ function cleanSlug(value, fallback) {
 async function loadState(connection) {
   const [settings] = await connection.execute('SELECT setting_value FROM site_settings WHERE setting_key = ? LIMIT 1', [STATE_KEY]);
   const state = settings.length ? parseJson(settings[0].setting_value) : {};
-  const [products] = await connection.execute('SELECT payload FROM products ORDER BY created_at DESC');
-  const [categories] = await connection.execute('SELECT payload FROM categories ORDER BY sort_order ASC, name ASC');
+  const [products] = await connection.execute('SELECT payload FROM products WHERE is_active = 1 ORDER BY created_at DESC');
+  const [categories] = await connection.execute('SELECT payload FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC');
   const [journalRows] = await connection.execute('SELECT payload FROM journal_items ORDER BY created_at DESC');
   const [orders] = await connection.execute(
     'SELECT order_number, status, grand_total, customer_snapshot, shipping_snapshot, created_at FROM orders ORDER BY created_at DESC LIMIT 500'
