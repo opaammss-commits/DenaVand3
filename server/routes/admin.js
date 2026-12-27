@@ -96,7 +96,7 @@ async function saveCatalog(connection, state) {
   if (categories.length > 500 || products.length > 5000) {
     throw Object.assign(new Error('Catalog size limit exceeded'), { status: 400 });
   }
-  const categoryIds = new Set();
+  const categoryIdsSeen = new Set();
   const categorySlugs = new Set();
 
   for (let i = 0; i < categories.length; i += 1) {
@@ -104,10 +104,10 @@ async function saveCatalog(connection, state) {
     if (!c || !c.id || !c.name) throw Object.assign(new Error('Invalid category payload'), { status: 400 });
     const id = String(c.id);
     const slug = cleanSlug(c.slug || c.id, `category-${i + 1}`);
-    if (id.length > 100 || String(c.name).length > 255 || categoryIds.has(id) || categorySlugs.has(slug)) {
+    if (id.length > 100 || String(c.name).length > 255 || categoryIdsSeen.has(id) || categorySlugs.has(slug)) {
       throw Object.assign(new Error('Duplicate or invalid category'), { status: 400 });
     }
-    categoryIds.add(id);
+    categoryIdsSeen.add(id);
     categorySlugs.add(slug);
     await connection.execute(
       `INSERT INTO categories (id, slug, name, parent_id, sort_order, is_active, payload)
@@ -135,7 +135,7 @@ async function saveCatalog(connection, state) {
     if (!p || !p.id || !p.title) throw Object.assign(new Error('Invalid product payload'), { status: 400 });
     const id = String(p.id);
     const slug = cleanSlug(p.slug || p.code || p.id, `product-${i + 1}`);
-    const sku = p.code ? String(p.code).slice(0, 100) : null;
+    const sku = p.code ? String(p.code) : null;
     if (id.length > 100 || String(p.title).length > 255 || (sku && sku.length > 100) ||
         productIdsSeen.has(id) || productSlugsSeen.has(slug) || (sku && productSkusSeen.has(sku))) {
       throw Object.assign(new Error('Duplicate or invalid product'), { status: 400 });
