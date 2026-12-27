@@ -56,6 +56,7 @@ jobs:
         run: |
           node --check server/auth/admin-auth.js
           node --check server/routes/admin.js
+          node --check server/routes/storefront.js
           node --check server/index.js
           node --check js/admin.js
           node --check js/admin-api.js
