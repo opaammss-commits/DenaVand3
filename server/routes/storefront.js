@@ -93,7 +93,7 @@ router.post('/custom-requests', async (req, res, next) => {
   const note = typeof body.note === 'string' ? body.note.trim() : '';
   const productId = typeof body.productId === 'string' ? body.productId.trim() : '';
   const isBulk = body.isBulk === true;
-  const quantity = body.quantity === undefined || body.quantity === '' ? null : Number(body.quantity);
+  const quantity = body.quantity === undefined || body.quantity === null || body.quantity === '' ? null : Number(body.quantity);
 
   if (name.length < 2 || name.length > 160 || !/^09\d{9}$/.test(phone) ||
       details.length < 8 || details.length > 4000 || note.length > 500 ||
