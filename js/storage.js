@@ -7,7 +7,6 @@
  */
 
 import {
-  DEMO_ORDERS,
   DEMO_COUPONS,
   DEFAULT_HOMEPAGE_CONFIG,
   DEFAULT_SITE_SETTINGS,
@@ -84,25 +83,6 @@ const KEYS = {
   ACCOUNT: 'denavand_demo_account'
 };
 
-function readJSON(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return structuredClone(fallback);
-    return JSON.parse(raw);
-  } catch {
-    return structuredClone(fallback);
-  }
-}
-
-function writeJSON(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function readSessionJSON(key, fallback) {
   try {
     const raw = sessionStorage.getItem(key);
@@ -152,10 +132,15 @@ export const Store = {
 
   // Theme
   getThemeMode: () => {
-    const val = localStorage.getItem(KEYS.THEME_MODE);
-    return val === 'light' || val === 'dim' || val === 'dark' ? val : 'dark';
+    try {
+      const val = localStorage.getItem(KEYS.THEME_MODE);
+      return val === 'light' || val === 'dim' || val === 'dark' ? val : 'dark';
+    } catch { return 'dark'; }
   },
-  setThemeMode: (mode) => localStorage.setItem(KEYS.THEME_MODE, mode),
+  setThemeMode: (mode) => {
+    try { localStorage.setItem(KEYS.THEME_MODE, mode); return true; }
+    catch { return false; }
+  },
   getThemeConfig: () => {
     const saved = readAdmin(KEYS.THEME_CONFIG, null);
     if (!saved) return structuredClone(DEFAULT_THEMES);
