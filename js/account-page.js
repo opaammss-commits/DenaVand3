@@ -2,7 +2,6 @@
  * DENAVAND — Customer Account
  * Authentication and customer identity are owned by the server.
  */
-
 let csrfToken = '';
 
 async function apiRequest(path, options = {}) {
@@ -26,37 +25,35 @@ async function apiRequest(path, options = {}) {
 }
 
 function renderAuthForms(root, message = '') {
-  root.innerHTML = '
-    <div class="container-narrow" style="max-width:620px;margin-inline:auto;">
-      <section class="panel" style="padding:2rem;">
-        <h2 style="font-size:1.25rem;margin-bottom:.75rem;">ورود به حساب کاربری</h2>
-        <form id="customer-login-form" class="form-stack">
-          <label for="customer-login-phone">شماره موبایل</label>
-          <input id="customer-login-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="09123456789" required />
-          <label for="customer-login-password">رمز عبور</label>
-          <input id="customer-login-password" name="password" type="password" autocomplete="current-password" required />
-          <button class="btn btn-primary" type="submit">ورود</button>
-        </form>
-        <div class="divider" style="margin:1.5rem 0;"></div>
-        <h2 style="font-size:1.25rem;margin-bottom:.75rem;">ساخت حساب جدید</h2>
-        <form id="customer-register-form" class="form-stack">
-          <label for="customer-register-name">نام و نام خانوادگی</label>
-          <input id="customer-register-name" name="name" autocomplete="name" maxlength="160" required />
-          <label for="customer-register-phone">شماره موبایل</label>
-          <input id="customer-register-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="09123456789" required />
-          <label for="customer-register-email">ایمیل (اختیاری)</label>
-          <input id="customer-register-email" name="email" type="email" autocomplete="email" />
-          <label for="customer-register-password">رمز عبور (حداقل ۱۲ کاراکتر)</label>
-          <input id="customer-register-password" name="password" type="password" minlength="12" autocomplete="new-password" required />
-          <button class="btn btn-primary" type="submit">ثبت‌نام</button>
-        </form>
-        <p id="customer-auth-message" class="notice-bar" role="status" style="margin-top:1rem;"></p>
-        <p class="text-secondary" style="line-height:1.9;margin-top:1rem;">
-          شماره موبایل پس از ثبت‌نام هنوز تأییدشده محسوب نمی‌شود؛ تأیید پیامکی پس از اتصال سرویس پیامک فعال خواهد شد.
-        </p>
-        <a href="/pages/shop.html" class="btn btn-secondary" style="margin-top:1rem;">بازگشت به فروشگاه</a>
-      </section>
-    </div>';
+  root.innerHTML = [
+    '<div class="container-narrow" style="max-width:620px;margin-inline:auto;">',
+    '<section class="panel" style="padding:2rem;">',
+    '<h2 style="font-size:1.25rem;margin-bottom:.75rem;">ورود به حساب کاربری</h2>',
+    '<form id="customer-login-form" class="form-stack">',
+    '<label for="customer-login-phone">شماره موبایل</label>',
+    '<input id="customer-login-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="09123456789" required />',
+    '<label for="customer-login-password">رمز عبور</label>',
+    '<input id="customer-login-password" name="password" type="password" autocomplete="current-password" required />',
+    '<button class="btn btn-primary" type="submit">ورود</button>',
+    '</form>',
+    '<div class="divider" style="margin:1.5rem 0;"></div>',
+    '<h2 style="font-size:1.25rem;margin-bottom:.75rem;">ساخت حساب جدید</h2>',
+    '<form id="customer-register-form" class="form-stack">',
+    '<label for="customer-register-name">نام و نام خانوادگی</label>',
+    '<input id="customer-register-name" name="name" autocomplete="name" maxlength="160" required />',
+    '<label for="customer-register-phone">شماره موبایل</label>',
+    '<input id="customer-register-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="09123456789" required />',
+    '<label for="customer-register-email">ایمیل (اختیاری)</label>',
+    '<input id="customer-register-email" name="email" type="email" autocomplete="email" />',
+    '<label for="customer-register-password">رمز عبور (حداقل ۱۲ کاراکتر)</label>',
+    '<input id="customer-register-password" name="password" type="password" minlength="12" autocomplete="new-password" required />',
+    '<button class="btn btn-primary" type="submit">ثبت‌نام</button>',
+    '</form>',
+    '<p id="customer-auth-message" class="notice-bar" role="status" style="margin-top:1rem;"></p>',
+    '<p class="text-secondary" style="line-height:1.9;margin-top:1rem;">شماره موبایل پس از ثبت‌نام هنوز تأییدشده محسوب نمی‌شود؛ تأیید پیامکی پس از اتصال سرویس پیامک فعال خواهد شد.</p>',
+    '<a href="/pages/shop.html" class="btn btn-secondary" style="margin-top:1rem;">بازگشت به فروشگاه</a>',
+    '</section></div>'
+  ].join('');
   const messageNode = root.querySelector('#customer-auth-message');
   messageNode.textContent = message;
   root.querySelector('#customer-login-form').addEventListener('submit', async event => {
@@ -80,7 +77,6 @@ function renderAuthForms(root, message = '') {
       button.disabled = false;
     }
   });
-
   root.querySelector('#customer-register-form').addEventListener('submit', async event => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -111,15 +107,15 @@ function renderAuthForms(root, message = '') {
 }
 
 function renderCustomerAccount(root, customer) {
-  root.innerHTML = '
-    <div class="container-narrow" style="max-width:620px;margin-inline:auto;">
-      <section class="panel" style="padding:2rem;">
-        <h2 id="customer-account-title" style="font-size:1.25rem;margin-bottom:.75rem;"></h2>
-        <p id="customer-account-phone" class="text-secondary"></p>
-        <p id="customer-account-verification" class="notice-bar notice-bar--warn" role="status" style="margin-top:1rem;"></p>
-        <button id="customer-logout" class="btn btn-secondary" type="button" style="margin-top:1.25rem;">خروج از حساب</button>
-      </section>
-    </div>';
+  root.innerHTML = [
+    '<div class="container-narrow" style="max-width:620px;margin-inline:auto;">',
+    '<section class="panel" style="padding:2rem;">',
+    '<h2 id="customer-account-title" style="font-size:1.25rem;margin-bottom:.75rem;"></h2>',
+    '<p id="customer-account-phone" class="text-secondary"></p>',
+    '<p id="customer-account-verification" class="notice-bar notice-bar--warn" role="status" style="margin-top:1rem;"></p>',
+    '<button id="customer-logout" class="btn btn-secondary" type="button" style="margin-top:1.25rem;">خروج از حساب</button>',
+    '</section></div>'
+  ].join('');
   root.querySelector('#customer-account-title').textContent = 'سلام ' + customer.name;
   root.querySelector('#customer-account-phone').textContent = customer.phone;
   root.querySelector('#customer-account-verification').textContent = customer.phoneVerified
