@@ -92,13 +92,20 @@ async function saveCatalog(connection, state) {
     const slug = cleanSlug(c.slug || c.id, `category-${i + 1}`);
     await connection.execute(
       `INSERT INTO categories (id, slug, name, parent_id, sort_order, is_active, payload)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE slug=VALUES(slug), name=VALUES(name), parent_id=VALUES(parent_id),
+       VALUES (?, ?, ?, NULL, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE slug=VALUES(slug), name=VALUES(name), parent_id=NULL,
        sort_order=VALUES(sort_order), is_active=VALUES(is_active), payload=VALUES(payload)`,
-      [String(c.id), slug, String(c.name).slice(0,255), c.parentId || c.parent_id || null,
+      [String(c.id), slug, String(c.name).slice(0,255),
         Number.isFinite(Number(c.sortOrder ?? c.sort_order)) ? Number(c.sortOrder ?? c.sort_order) : i,
         c.active === false ? 0 : 1, JSON.stringify(c)]
     );
+  }
+
+  for (const category of categories) {
+    const parentId = category.parentId || category.parent_id || null;
+    if (parentId && categories.some((candidate) => String(candidate.id) === String(parentId))) {
+      await connection.execute('UPDATE categories SET parent_id = ? WHERE id = ?', [String(parentId), String(category.id)]);
+    }
   }
 
   for (let i = 0; i < products.length; i += 1) {
@@ -107,8 +114,14 @@ async function saveCatalog(connection, state) {
     const slug = cleanSlug(p.slug || p.code || p.id, `product-${i + 1}`);
     const category = categories.find((c) => c.slug === p.category || c.id === p.category || c.id === p.categoryId);
     const categoryId = category?.id || null;
-    const price = Math.max(0, Math.trunc(Number(p.price) || 0));
-    const stock = Math.max(0, Math.trunc(Number(p.stock) || 0));
+    const price = Number(p.price);
+    const stock = Number(p.stock);
+    if (!Number.isSafeInteger(price) || price < 0 || price > 9000000000000) {
+      throw Object.assign(new Error('Invalid product price'), { status: 400 });
+    }
+    if (!Number.isSafeInteger(stock) || stock < 0 || stock > 10000000) {
+      throw Object.assign(new Error('Invalid product stock'), { status: 400 });
+    }
     await connection.execute(
       `INSERT INTO products (id, sku, slug, title, category_id, price, stock, is_active, payload)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
