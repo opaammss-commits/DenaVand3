@@ -3,7 +3,7 @@ import { getDatabaseConfig } from '../db/config.js';
 
 const base = `http://127.0.0.1:${process.env.PORT || 3210}`;
 const username = process.env.ADMIN_USERNAME;
-const password = 'CI-only-admin-password-2026!';
+const password = process.env.ADMIN_PASSWORD;
 if (!username || !password) throw new Error('CI admin credentials are missing');
 
 function assert(condition, message) {
