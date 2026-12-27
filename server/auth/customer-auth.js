@@ -178,7 +178,6 @@ export function createCustomerAuthRouter() {
         [name, email, phone, passwordHash]
       );
       const csrfToken = await createSession(result.insertId, res);
-      attempts.delete(`register:${ip}:${phone}`);
       res.set('Cache-Control', 'no-store').status(201).json({
         authenticated: true, csrfToken,
         customer: { id: String(result.insertId), name, email: email || '', phone, phoneVerified: false }
