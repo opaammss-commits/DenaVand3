@@ -164,45 +164,50 @@ export function initCustomizePage() {
       </aside>
     </div>`;
 
-  document.getElementById('customize-request-form')?.addEventListener('submit', (e) => {
+  document.getElementById('customize-request-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const details = document.getElementById('cust-details').value.trim();
     const phone = document.getElementById('cust-phone').value.trim();
-    if (!details || !phone) {
-      showToast('لطفاً توضیحات سفارش و شماره تماس خود را وارد کنید.', 'error');
+    const name = document.getElementById('cust-name').value.trim() || 'مشتری مهمان';
+    if (details.length < 8 || !phone) {
+      showToast('لطفاً توضیحات سفارش و شماره تماس را کامل وارد کنید.', 'error');
       return;
     }
 
-    const qtyVal = document.getElementById('cust-qty')?.value.trim();
+    const qtyVal = document.getElementById('cust-qty')?.value.trim() || '';
     const noteParts = [];
-    if (isBulk) noteParts.push('سفارش در تعداد بالا ( اختصاصی )');
-    if (qtyVal) noteParts.push(`تعداد: ${qtyVal}`);
+    if (isBulk) noteParts.push('سفارش در تعداد بالا (اختصاصی)');
+    if (qtyVal) noteParts.push('تعداد: ' + qtyVal);
     const extraNote = document.getElementById('cust-budget').value.trim();
     if (extraNote) noteParts.push(extraNote);
+    const form = document.getElementById('customize-request-form');
+    const submitButton = form?.querySelector('button[type="submit"]');
+    if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'در حال ثبت در سرور...'; }
 
-    const reqCode = `${isBulk ? 'BLK' : 'CST'}-${Math.floor(1000 + Math.random() * 8999)}`;
-    const now = new Date().toLocaleDateString('fa-IR');
-    const saved = Store.addCustomRequest({
-      id: `req-${Date.now()}`,
-      code: reqCode,
-      productId: product.id,
-      productTitle: product.title,
-      productCode: product.code,
-      details,
-      customerName: document.getElementById('cust-name').value.trim() || 'مشتری مهمان',
-      customerPhone: phone,
-      note: noteParts.join(' · '),
-      date: now
-    });
-
-    if (!saved) {
-      showToast('خطا در ذخیره‌سازی درخواست. لطفاً دوباره تلاش کنید.', 'error');
-      return;
+    try {
+      const result = await Store.addCustomRequest({
+        productId: product.id,
+        details,
+        customerName: name,
+        customerPhone: phone,
+        note: noteParts.join(' · '),
+        isBulk,
+        quantity: qtyVal || null
+      });
+      document.getElementById('customize-form-wrap').classList.add('hidden');
+      document.getElementById('customize-req-code').textContent = 'کد پیگیری درخواست: ' + result.code;
+      document.getElementById('customize-success-wrap').classList.remove('hidden');
+      showToast(isBulk ? 'درخواست سفارش عمده در پایگاه داده ثبت شد.' : 'درخواست شخصی‌سازی در پایگاه داده ثبت شد.', 'success');
+    } catch (error) {
+      const message = error.status === 429
+        ? 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً کمی بعد تلاش کنید.'
+        : error.status === 404
+          ? 'این محصول دیگر در دسترس نیست. صفحه را تازه‌سازی کنید.'
+          : error.status === 400
+            ? 'اطلاعات واردشده معتبر نیست؛ شماره تماس و تعداد را بررسی کنید.'
+            : 'ثبت درخواست در سرور ناموفق بود. اطلاعات شما ثبت نشده است.';
+      showToast(message, 'error');
+      if (submitButton) { submitButton.disabled = false; submitButton.textContent = isBulk ? 'ثبت درخواست سفارش عمده' : 'ثبت درخواست شخصی‌سازی'; }
     }
-
-    document.getElementById('customize-form-wrap').classList.add('hidden');
-    document.getElementById('customize-req-code').textContent = `کد پیگیری درخواست: ${reqCode}`;
-    document.getElementById('customize-success-wrap').classList.remove('hidden');
-    showToast(isBulk ? 'درخواست سفارش عمده شما با موفقیت ثبت شد.' : 'درخواست شخصی‌سازی شما با موفقیت ثبت شد.', 'success');
   });
 }
