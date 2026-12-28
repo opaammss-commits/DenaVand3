@@ -94,7 +94,7 @@ export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
     throw new TypeError('Invalid rate limiter configuration');
   }
 
-  return rules.map(rule => {
+  const middlewares = rules.map(rule => {
     if (!rule || !/^[a-z0-9-]{1,64}$/.test(rule.id) ||
         !Number.isSafeInteger(rule.max) || rule.max < 1 ||
         !Number.isFinite(rule.windowMs) || rule.windowMs < 1000 ||
@@ -121,6 +121,7 @@ export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
       handler: (_req, res) => res.status(429).json({ error: errorCode })
     });
   });
+  return middlewares.length === 1 ? middlewares[0] : middlewares;
 }
 
 export async function clearRateLimit(name, ruleId, key) {
