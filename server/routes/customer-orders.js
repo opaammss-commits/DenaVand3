@@ -2,7 +2,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireCustomer, requireCustomerCsrf } from '../auth/customer-auth.js';
-import { evaluateCartDiscounts, recordDiscountRedemptions } from '../../js/discount-engine.js';
+import { evaluateCartDiscounts, recordDiscountRedemptions, normalizeCode } from '../../js/discount-engine.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
@@ -95,9 +95,13 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     const shipping = parseShipping(req.body?.shipping, req.customerSession.customer);
     const shippingMethod = req.body?.shippingMethod;
     if (!['post', 'courier'].includes(shippingMethod)) throw fail(400, 'INVALID_SHIPPING_METHOD');
-    const couponCodes = req.body?.couponCodes === undefined ? [] : req.body.couponCodes;
-    if (!Array.isArray(couponCodes) || couponCodes.length > 5 ||
-        couponCodes.some(code => typeof code !== 'string' || code.length > 40)) {
+    const rawCouponCodes = req.body?.couponCodes === undefined ? [] : req.body.couponCodes;
+    if (!Array.isArray(rawCouponCodes) || rawCouponCodes.length > 5 ||
+        rawCouponCodes.some(code => typeof code !== 'string' || code.length > 40)) {
+      throw fail(400, 'INVALID_COUPON_CODES');
+    }
+    const couponCodes = rawCouponCodes.map(normalizeCode);
+    if (couponCodes.some(code => !code) || new Set(couponCodes).size !== couponCodes.length) {
       throw fail(400, 'INVALID_COUPON_CODES');
     }
     const notes = req.body?.notes == null ? '' : cleanText(req.body.notes, 1000);
@@ -186,6 +190,10 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     });
     if (evaluation.lines.length !== items.length || evaluation.lines.some(line => !line.product || !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0)) {
       throw fail(409, 'PRODUCT_PRICE_UNAVAILABLE');
+    }
+    const appliedCouponCodes = new Set(evaluation.appliedCouponCodes);
+    if (couponCodes.some(code => !appliedCouponCodes.has(code))) {
+      throw fail(409, 'COUPON_NOT_APPLICABLE');
     }
     const subtotal = money(evaluation.rawSubtotal, -1);
     const discountTotal = money(evaluation.totalDiscount, -1);
