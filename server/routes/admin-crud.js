@@ -43,7 +43,7 @@ function normalizePhone(value) {
   return phone;
 }
 
-router.get('/customers', ...adminCrudReadRateLimit, requireAdmin, requireAdminPermission('customers:read'), async (_req, res, next) => {
+router.get('/customers', adminCrudReadRateLimit, requireAdmin, requireAdminPermission('customers:read'), async (_req, res, next) => {
   try {
     const [rows] = await pool.execute(`
       SELECT c.id, c.name, c.email, c.phone, c.is_active, c.email_verified_at, c.phone_verified_at,
@@ -70,7 +70,7 @@ router.get('/customers', ...adminCrudReadRateLimit, requireAdmin, requireAdminPe
   } catch (error) { next(error); }
 });
 
-router.post('/customers', ...adminCrudWriteRateLimit, requireAdmin, requireAdminPermission('customers:write'), requireAdminCsrf, async (req, res, next) => {
+router.post('/customers', adminCrudWriteRateLimit, requireAdmin, requireAdminPermission('customers:write'), requireAdminCsrf, async (req, res, next) => {
   try {
     const name = normalizeText(req.body?.name, 160, true);
     const email = normalizeEmail(req.body?.email);
