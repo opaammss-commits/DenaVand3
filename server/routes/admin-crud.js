@@ -138,17 +138,57 @@ router.patch('/orders/:orderNumber', (req, res, next) => {
       Object.keys(req.body || {}).some(key => !['status','notes'].includes(key))) {
     return res.status(400).json({ error: 'INVALID_ORDER_UPDATE' });
   }
+  let connection;
   try {
-    const [existing] = await pool.execute('SELECT id FROM orders WHERE order_number=? LIMIT 1', [req.params.orderNumber]);
-    if (!existing.length) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [existing] = await connection.execute(
+      'SELECT id, status, stock_reserved_at, stock_released_at FROM orders WHERE order_number=? FOR UPDATE',
+      [req.params.orderNumber]
+    );
+    if (!existing.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    }
+    const order = existing[0];
+    const transitions = {
+      pending: new Set(['processing', 'cancelled']),
+      processing: new Set(['shipped', 'cancelled']),
+      shipped: new Set(['delivered']),
+      delivered: new Set(),
+      cancelled: new Set()
+    };
+    if (status !== undefined && status !== order.status &&
+        !(transitions[order.status] || new Set()).has(status)) {
+      await connection.rollback();
+      return res.status(409).json({ error: 'INVALID_ORDER_STATUS_TRANSITION' });
+    }
+    if (status === 'cancelled' && order.status !== 'cancelled' &&
+        order.stock_reserved_at && !order.stock_released_at) {
+      const [items] = await connection.execute(
+        'SELECT product_id, quantity FROM order_items WHERE order_id=? AND product_id IS NOT NULL',
+        [order.id]
+      );
+      for (const item of items) {
+        await connection.execute('UPDATE products SET stock=stock+? WHERE id=?', [item.quantity, item.product_id]);
+        await connection.execute("UPDATE products SET payload=JSON_SET(payload, '$.stock', stock) WHERE id=?", [item.product_id]);
+      }
+      await connection.execute('UPDATE orders SET stock_released_at=UTC_TIMESTAMP() WHERE id=?', [order.id]);
+    }
     const fields = [];
     const values = [];
     if (status !== undefined) { fields.push('status=?'); values.push(status); }
     if (notes !== undefined) { fields.push('notes=?'); values.push(notes.trim()); }
     values.push(req.params.orderNumber);
-    await pool.execute(`UPDATE orders SET ${fields.join(',')} WHERE order_number=?`, values);
+    if (fields.length) await connection.execute(`UPDATE orders SET ${fields.join(',')} WHERE order_number=?`, values);
+    await connection.commit();
     res.json({ saved: true });
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (connection) { try { await connection.rollback(); } catch { /* Preserve original error. */ } }
+    next(error);
+  } finally {
+    connection?.release();
+  }
 });
 
 export default router;
