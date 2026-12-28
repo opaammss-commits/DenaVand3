@@ -18,7 +18,7 @@ const customerLogoutRateLimit = createRateLimiter({
   rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
   errorCode: 'AUTH_RATE_LIMITED'
 });
-const customerRegisterRateLimit = createRateLimiter({
+const [customerRegisterIpRateLimit, customerRegisterPhoneRateLimit] = createRateLimiter({
   name: 'customer-register',
   rules: [
     { id: 'ip', max: 30, windowMs: 15 * 60 * 1000, key: getClientIp },
@@ -27,7 +27,7 @@ const customerRegisterRateLimit = createRateLimiter({
   ],
   errorCode: 'AUTH_RATE_LIMITED'
 });
-const customerLoginRateLimit = createRateLimiter({
+const [customerLoginIpRateLimit, customerLoginPhoneRateLimit] = createRateLimiter({
   name: 'customer-login',
   rules: [
     { id: 'ip', max: 60, windowMs: 15 * 60 * 1000, key: getClientIp },
@@ -185,7 +185,7 @@ export function requireCustomerCsrf(req, res, next) {
 export function createCustomerAuthRouter() {
   const router = Router();
 
-  router.post('/register', ...customerRegisterRateLimit, async (req, res, next) => {
+  router.post('/register', customerRegisterIpRateLimit, customerRegisterPhoneRateLimit, async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
       const name = normalizeName(req.body && req.body.name);
@@ -208,7 +208,7 @@ export function createCustomerAuthRouter() {
     }
   });
 
-  router.post('/login', ...customerLoginRateLimit, async (req, res, next) => {
+  router.post('/login', customerLoginIpRateLimit, customerLoginPhoneRateLimit, async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
       const phone = normalizePhone(req.body && req.body.phone);
@@ -239,14 +239,14 @@ export function createCustomerAuthRouter() {
     }
   });
 
-  router.get('/session', ...customerSessionRateLimit, requireCustomer, (req, res) => {
+  router.get('/session', customerSessionRateLimit, requireCustomer, (req, res) => {
     res.set('Cache-Control', 'no-store').json({
       authenticated: true, csrfToken: req.customerSession.csrfToken,
       customer: req.customerSession.customer
     });
   });
 
-  router.post('/logout', ...customerLogoutRateLimit, requireCustomer, requireCustomerCsrf, async (req, res, next) => {
+  router.post('/logout', customerLogoutRateLimit, requireCustomer, requireCustomerCsrf, async (req, res, next) => {
     try {
       await pool.execute(
         'UPDATE customer_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL',
