@@ -16,6 +16,7 @@ import securityEventsRouter from './routes/security-events.js';
 import { apiSecurityMiddleware, rejectUnsafeJsonKeys } from './middleware/api-security.js';
 import { createTransportSecurityMiddleware, parsePublicOrigin } from './middleware/transport-security.js';
 import { securityAuditMiddleware } from './middleware/security-audit.js';
+import { closeRateLimitPool } from './middleware/rate-limit.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
@@ -87,7 +88,7 @@ async function shutdown(signal) {
   console.log(`${signal} received; closing server`);
   server.close(async () => {
     try {
-      await pool.end();
+      await Promise.all([pool.end(), closeRateLimitPool()]);
       process.exit(0);
     } catch (error) {
       console.error('Error while closing database pool:', error);
