@@ -250,6 +250,33 @@ router.put('/state', requireAdmin, requireAdminPermission('admin:state:write'), 
       for (const order of req.body.data.denavand_orders) {
         const status = statusMap[order?.status];
         if (!status || !order?.id) continue;
+        const [currentRows] = await connection.execute(
+          'SELECT id, status, stock_reserved_at, stock_released_at FROM orders WHERE order_number=? FOR UPDATE',
+          [String(order.id)]
+        );
+        if (!currentRows.length || currentRows[0].status === status) continue;
+        const current = currentRows[0];
+        const transitions = {
+          pending: new Set(['processing', 'cancelled']),
+          processing: new Set(['shipped', 'cancelled']),
+          shipped: new Set(['delivered']),
+          delivered: new Set(),
+          cancelled: new Set()
+        };
+        if (!(transitions[current.status] || new Set()).has(status)) {
+          throw Object.assign(new Error('Invalid order status transition'), { status: 409, publicCode: 'INVALID_ORDER_STATUS_TRANSITION' });
+        }
+        if (status === 'cancelled' && current.stock_reserved_at && !current.stock_released_at) {
+          const [items] = await connection.execute(
+            'SELECT product_id, quantity FROM order_items WHERE order_id=? AND product_id IS NOT NULL',
+            [current.id]
+          );
+          for (const item of items) {
+            await connection.execute('UPDATE products SET stock=stock+? WHERE id=?', [item.quantity, item.product_id]);
+            await connection.execute("UPDATE products SET payload=JSON_SET(payload, '$.stock', stock) WHERE id=?", [item.product_id]);
+          }
+          await connection.execute('UPDATE orders SET stock_released_at=UTC_TIMESTAMP() WHERE id=?', [current.id]);
+        }
         await connection.execute('UPDATE orders SET status = ? WHERE order_number = ?', [status, String(order.id)]);
       }
     }
