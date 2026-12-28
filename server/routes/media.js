@@ -9,6 +9,11 @@ import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/
 const router = Router();
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const mediaDir = path.resolve(process.env.MEDIA_STORAGE_DIR || path.join(currentDir, '../../private-media'));
+const webRoot = path.resolve(currentDir, '../../dist');
+const relativeToWebRoot = path.relative(webRoot, mediaDir);
+if (relativeToWebRoot === '' || (relativeToWebRoot !== '..' && !relativeToWebRoot.startsWith(`..${path.sep}`) && !path.isAbsolute(relativeToWebRoot))) {
+  throw new Error('MEDIA_STORAGE_DIR must be outside the public web root.');
+}
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_PIXELS = 40_000_000;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
