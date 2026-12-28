@@ -122,6 +122,20 @@ try {
   });
   assert(noPriceTampering.response.status === 400, 'Client-supplied item price was accepted');
 
+  const forgedTotals = await request('/api/customer/orders', {
+    method: 'POST', cookie: customerCookie, csrf,
+    headers: { 'Idempotency-Key': 'ci-order-forged-total-0001' },
+    body: { ...common, discountTotal: 0, total: 1 }
+  });
+  assert(forgedTotals.response.status === 400, 'Client-supplied order totals were accepted');
+
+  const invalidVariant = await request('/api/customer/orders', {
+    method: 'POST', cookie: customerCookie, csrf,
+    headers: { 'Idempotency-Key': 'ci-order-invalid-variant-0001' },
+    body: { ...common, items: [{ ...common.items[0], size: 'L' }] }
+  });
+  assert(invalidVariant.response.status === 400, 'Unconfigured product variant was accepted');
+
   const invalidQuantity = await request('/api/customer/orders', {
     method: 'POST', cookie: customerCookie, csrf,
     headers: { 'Idempotency-Key': 'ci-order-invalid-qty-0001' },
