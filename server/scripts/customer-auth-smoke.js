@@ -116,35 +116,35 @@ try {
     couponCodes: ['CI20'], shippingMethod: 'post', shipping: shipping()
   };
   const noPriceTampering = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': 'ci-order-tamper-price-0001' },
     body: { ...common, items: [{ ...common.items[0], price: 1 }] }
   });
   assert(noPriceTampering.response.status === 400, 'Client-supplied item price was accepted');
 
   const forgedTotals = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': 'ci-order-forged-total-0001' },
     body: { ...common, discountTotal: 0, total: 1 }
   });
   assert(forgedTotals.response.status === 400, 'Client-supplied order totals were accepted');
 
   const invalidVariant = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': 'ci-order-invalid-variant-0001' },
     body: { ...common, items: [{ ...common.items[0], size: 'L' }] }
   });
   assert(invalidVariant.response.status === 400, 'Unconfigured product variant was accepted');
 
   const invalidQuantity = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': 'ci-order-invalid-qty-0001' },
     body: { ...common, items: [{ ...common.items[0], qty: 0 }] }
   });
   assert(invalidQuantity.response.status === 400, 'Zero quantity was accepted');
 
   const insufficientStock = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': 'ci-order-insufficient-0001' },
     body: { ...common, items: [{ ...common.items[0], qty: 3 }] }
   });
@@ -152,7 +152,7 @@ try {
 
   const idempotencyKey = 'ci-order-idempotency-0001';
   const created = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': idempotencyKey }, body: common
   });
   assert(created.response.status === 201, `Order creation failed: ${JSON.stringify(created.payload)}`);
@@ -162,7 +162,7 @@ try {
     created.payload.data.total === 147400, 'Server did not calculate authoritative variant price and discount');
 
   const repeated = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': idempotencyKey }, body: common
   });
   assert(repeated.response.ok && repeated.payload.data.reused === true &&
@@ -170,7 +170,7 @@ try {
     'Repeated idempotent submission created a duplicate order');
 
   const exhaustedCoupon = await request('/api/customer/orders', {
-    method: 'POST', cookie: customerCookie, csrf,
+    method: 'POST', cookie: customerCookie, csrf: customerCsrf,
     headers: { 'Idempotency-Key': 'ci-order-coupon-exhausted-0001' }, body: common
   });
   assert(exhaustedCoupon.response.status === 409,
