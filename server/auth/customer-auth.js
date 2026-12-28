@@ -91,7 +91,7 @@ async function hashPassword(password) {
   return 'scrypt$' + salt.toString('hex') + '$' + Buffer.from(derived).toString('hex');
 }
 async function verifyPassword(password, encoded) {
-  if (typeof encoded !== 'string') return false;
+  if (typeof password !== 'string' || password.length < 12 || password.length > 256 || typeof encoded !== 'string') return false;
   const [scheme, saltHex, hashHex] = encoded.split('$');
   if (scheme !== 'scrypt' || !/^[a-f0-9]{32}$/i.test(saltHex || '') ||
       !/^[a-f0-9]{128}$/i.test(hashHex || '')) return false;
@@ -220,13 +220,10 @@ export function createCustomerAuthRouter() {
         [phone]
       );
       const customer = rows[0];
-      let valid = false;
-      if (customer && password.length <= 256 && typeof customer.password_hash === 'string') {
-        valid = await verifyPassword(password, customer.password_hash);
-      } else {
-        await scryptAsync(password.slice(0, 256), DUMMY_SALT, 64);
-      }
-      if (!valid) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+      // Verify through one bounded helper; an unknown account still performs dummy work.
+      const passwordMatches = await verifyPassword(password, customer?.password_hash);
+      if (!customer) await scryptAsync(password.slice(0, 256), DUMMY_SALT, 64);
+      if (!customer || !passwordMatches) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
       const csrfToken = await createSession(customer.id, res);
       await clearRateLimit('customer-login', 'ip-phone', `${ip}:${phone}`).catch(() => {});
       res.set('Cache-Control', 'no-store').json({
