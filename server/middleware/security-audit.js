@@ -57,7 +57,6 @@ function hashIp(req) {
 export function securityAuditMiddleware(req, res, next) {
   req.securityRequestId = randomUUID();
   res.setHeader('X-Request-Id', req.securityRequestId);
-  const startedAt = Date.now();
 
   res.once('finish', () => {
     const event = classify(req, res.statusCode);
@@ -83,7 +82,6 @@ export function securityAuditMiddleware(req, res, next) {
       process.stderr.write(JSON.stringify({ event: 'security_audit_write_failed', requestId: req.securityRequestId }) + '\\n');
     });
 
-    res.setHeader('Server-Timing', `app;dur=${Math.max(0, Date.now() - startedAt)}`);
   });
 
   next();
