@@ -12,8 +12,10 @@ import { createAdminAuthRouter } from './auth/admin-auth.js';
 import { createCustomerAuthRouter } from './auth/customer-auth.js';
 import customerOrdersRouter from './routes/customer-orders.js';
 import mediaRouter from './routes/media.js';
+import securityEventsRouter from './routes/security-events.js';
 import { apiSecurityMiddleware, rejectUnsafeJsonKeys } from './middleware/api-security.js';
 import { createTransportSecurityMiddleware, parsePublicOrigin } from './middleware/transport-security.js';
+import { securityAuditMiddleware } from './middleware/security-audit.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
@@ -35,6 +37,7 @@ app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
   next();
 });
+app.use(securityAuditMiddleware);
 app.use('/api', apiSecurityMiddleware);
 app.use(express.json({ limit: '6mb', strict: true }));
 app.use('/api', rejectUnsafeJsonKeys);
@@ -43,6 +46,7 @@ app.use('/api/v1', storefrontRouter);
 app.use('/api/v1', catalogRouter);
 app.use('/api/admin', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api/admin', createAdminAuthRouter());
+app.use('/api/admin', securityEventsRouter);
 app.use('/api/customer', createCustomerAuthRouter());
 app.use('/api/customer', customerOrdersRouter);
 app.use('/api', mediaRouter);
@@ -60,9 +64,9 @@ if (process.env.NODE_ENV === 'production') {
   }));
 }
 
-app.use((error, _req, res, _next) => {
-  // Keep internal database and stack details out of public responses.
-  console.error('[api-error]', error);
+app.use((error, req, res, _next) => {
+  // Never send or persist raw error objects, SQL details, or request payloads to logs.
+  console.error(JSON.stringify({ event: 'api_error', requestId: req.securityRequestId || null, errorType: error?.name || 'Error', code: error?.publicCode || null }));
   if (res.headersSent) return;
   const parserStatus = error.type === 'entity.too.large' ? 413
     : (error.type === 'entity.parse.failed' || error.type === 'entity.verify.failed' ? 400 : null);
