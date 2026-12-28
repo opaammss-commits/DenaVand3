@@ -43,6 +43,12 @@ assert(registration.response.status === 201, `Customer registration failed: ${re
 assert(registration.payload.authenticated && registration.payload.csrfToken, 'Registration did not create an authenticated session');
 assert(registration.payload.customer.phoneVerified === false, 'New phone must remain unverified until SMS OTP confirmation');
 assert(registration.cookie.includes('denavand_customer='), 'Customer session cookie was not set');
+assert(/HttpOnly/i.test(registration.response.headers.get('set-cookie') || '') &&
+  /SameSite=Strict/i.test(registration.response.headers.get('set-cookie') || '') &&
+  /Path=\//i.test(registration.response.headers.get('set-cookie') || ''),
+  'Customer cookie is missing required HttpOnly, SameSite=Strict, or Path attributes');
+assert(!/Domain=/i.test(registration.response.headers.get('set-cookie') || ''),
+  'Customer cookie must remain host-only');
 const cookie = registration.cookie;
 const csrf = registration.payload.csrfToken;
 
@@ -185,10 +191,34 @@ try {
   const [stockAfterOrder] = await db.execute('SELECT stock FROM products WHERE id=?', ['ci-order-product']);
   assert(Number(stockAfterOrder[0].stock) === 1, 'Order creation did not reserve stock atomically');
 
+  const firstAdminLogin = await request('/api/admin/login', {
+    method: 'POST', body: { username: adminUsername, password: adminPassword }
+  });
+  assert(firstAdminLogin.response.ok && firstAdminLogin.payload.csrfToken, 'Admin login failed for session lifecycle test');
+  const firstAdminCookie = firstAdminLogin.cookie;
+  const adminSetCookie = firstAdminLogin.response.headers.get('set-cookie') || '';
+  assert(adminSetCookie.includes('denavand_admin=') && /HttpOnly/i.test(adminSetCookie) &&
+    /SameSite=Strict/i.test(adminSetCookie) && /Path=\//i.test(adminSetCookie) &&
+    !/Domain=/i.test(adminSetCookie),
+    'Admin cookie is missing secure host-only cookie attributes');
+  const adminSession = await request('/api/admin/session', { cookie: firstAdminCookie });
+  assert(adminSession.response.ok && adminSession.payload.authenticated && adminSession.payload.csrfToken,
+    'Admin session could not be restored from the opaque server-side token');
+  const badAdminLogout = await request('/api/admin/logout', {
+    method: 'POST', cookie: firstAdminCookie, csrf: 'invalid-admin-csrf'
+  });
+  assert(badAdminLogout.response.status === 403, 'Admin logout accepted an invalid CSRF token');
+  const adminLogout = await request('/api/admin/logout', {
+    method: 'POST', cookie: firstAdminCookie, csrf: firstAdminLogin.payload.csrfToken
+  });
+  assert(adminLogout.response.status === 204, 'Admin logout did not revoke the server-side session');
+  const revokedAdminSession = await request('/api/admin/session', { cookie: firstAdminCookie });
+  assert(revokedAdminSession.response.status === 401, 'Revoked admin session remained usable');
+
   const adminLogin = await request('/api/admin/login', {
     method: 'POST', body: { username: adminUsername, password: adminPassword }
   });
-  assert(adminLogin.response.ok && adminLogin.payload.csrfToken, 'Admin login failed for order transition test');
+  assert(adminLogin.response.ok && adminLogin.payload.csrfToken, 'Admin re-login failed after revocation test');
   const adminCookie = adminLogin.cookie;
   const cancelled = await request('/api/admin/orders/' + created.payload.data.orderNumber, {
     method: 'PATCH', cookie: adminCookie, csrf: adminLogin.payload.csrfToken,
