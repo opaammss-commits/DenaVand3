@@ -117,6 +117,15 @@ Rate-limited responses return HTTP 429 with `Retry-After` and rate-limit headers
 - Backups contain sensitive customer, order, and account data. Encrypt them before transfer or off-site storage, restrict access, retain multiple generations, and periodically test restores on an isolated database. Do not commit backups to Git or serve them publicly.
 - A successful backup command is not proof of recoverability: perform and record a test restore before launch, and maintain an independent off-site copy. The CI backup/restore smoke test exercises a disposable test row and verifies that the explicit restore guard works.
 
+## Security audit logging and monitoring
+
+- Security-relevant events are written to the MySQL `security_audit_events` table: admin/customer login outcomes, registration, logout, denied admin access, rate limiting, admin data mutations, media uploads, custom requests, and customer order creation outcomes. Each event includes a request correlation ID, fixed route key, HTTP method/status, actor type/role where available, and timestamp.
+- `GET /api/admin/security-events?limit=50` exposes the newest events only to an authenticated `owner` role. The limit is 1–100. Responses are `no-store`; the endpoint never returns request bodies, passwords, cookies, CSRF/session tokens, phone numbers, email addresses, or raw IP addresses.
+- Client IPs are stored only as HMAC-SHA-256 hashes keyed by `ADMIN_SESSION_SECRET`; no User-Agent or query string is stored. Keep `ADMIN_SESSION_SECRET` stable across app instances and protect it as a credential. Rotating it changes the ability to correlate new IP hashes with older ones but does not affect login sessions beyond existing rotation policy.
+- Request responses include an `X-Request-Id` for support correlation. Audit-write failures do not change a completed customer response; they emit a minimal server stderr event containing only the request ID. Monitor server stderr and database availability so audit-storage failures are visible.
+- Audit rows are retained until an operator deletes them. Define a retention period appropriate to applicable privacy/legal requirements; for example, review and archive records older than 180 days before deleting them. Restrict direct database access and include the audit table in encrypted backups.
+- CI verifies successful and failed admin login events, access control on the event feed, route/query minimization, and keyed IP hashing. This is persistent event logging and an owner-readable feed; it does not send external email/SMS alerts or provide a live SIEM integration.
+
 ## Important implementation boundary
 
 This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, or payment gateway processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
