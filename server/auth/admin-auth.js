@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
@@ -30,11 +30,6 @@ export function hasAdminPermission(role, permission) {
   return Boolean(permissions && (permissions.includes('*') || permissions.includes(permission)));
 }
 
-function secret() {
-  const value = process.env.ADMIN_SESSION_SECRET || '';
-  if (value.length < 48) throw new Error('ADMIN_SESSION_SECRET must contain at least 48 characters.');
-  return value;
-}
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
