@@ -176,14 +176,16 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     const discountSettings = state.denavand_discount_settings && typeof state.denavand_discount_settings === 'object'
       ? state.denavand_discount_settings : {};
     const [priorOrders] = await connection.execute(
-      'SELECT order_number AS id, customer_snapshot, status FROM orders WHERE customer_id=? AND status<>? LIMIT 1000 FOR UPDATE',
+      'SELECT order_number AS id, status FROM orders WHERE customer_id=? AND status<>? FOR UPDATE',
       [req.customerSession.customerId, 'cancelled']
     );
     const customer = req.customerSession.customer;
-    const customerOrders = priorOrders.map(order => {
-      const snapshot = parseJson(order.customer_snapshot, {});
-      return { ...snapshot, customerId: String(req.customerSession.customerId), status: order.status, statusKey: order.status === 'cancelled' ? 'error' : '', id: order.id };
-    });
+    const customerOrders = priorOrders.map(order => ({
+      customerId: String(req.customerSession.customerId),
+      status: order.status,
+      statusKey: order.status === 'cancelled' ? 'error' : '',
+      id: order.id
+    }));
     const evaluation = evaluateCartDiscounts({
       items, products, couponCodes, customer, orders: customerOrders,
       campaigns, settings: discountSettings, usageLog
