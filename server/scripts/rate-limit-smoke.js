@@ -11,7 +11,7 @@ async function request(path, options = {}) {
   return { response, payload: await response.json().catch(() => ({})) };
 }
 
-const originHeaders = { Origin: base, 'Content-Type': 'application/json' };
+const originHeaders = { Origin: base, 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.42' };
 
 // Successful admin authentication clears the failed-attempt bucket.
 const adminLogin = await request('/api/admin/login', {
@@ -25,11 +25,11 @@ assert(adminCookie, 'Admin session cookie missing in rate-limit test');
 
 // The media endpoint is limited after authentication and CSRF checks.
 const mediaHeaders = {
-  Origin: base, Cookie: adminCookie,
+  Origin: base, 'X-Forwarded-For': '198.51.100.42', Cookie: adminCookie,
   'X-CSRF-Token': adminLogin.payload.csrfToken,
   'Content-Type': 'application/octet-stream'
 };
-for (let i = 0; i < 117; i += 1) {
+for (let i = 0; i < 120; i += 1) {
   const result = await fetch(base + '/api/media', {
     method: 'POST', headers: mediaHeaders, body: Buffer.from('not-an-image')
   });
@@ -42,7 +42,7 @@ assert(mediaLimited.status === 429 && Number(mediaLimited.headers.get('retry-aft
   'Media upload rate limit or Retry-After header was not enforced');
 
 // The existing custom-request allowance remains five requests per ten minutes.
-for (let i = 0; i < 3; i += 1) {
+for (let i = 0; i < 5; i += 1) {
   const result = await request('/api/v1/custom-requests', {
     method: 'POST', headers: originHeaders, body: JSON.stringify({})
   });
