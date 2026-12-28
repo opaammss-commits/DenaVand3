@@ -137,7 +137,7 @@ export function requireAdminCsrf(req, res, next) {
 export function createAdminAuthRouter() {
   const router = Router();
 
-  router.get('/session', adminSessionRateLimit, requireAdmin, (req, res) => {
+  router.get('/session', ...adminSessionRateLimit, requireAdmin, (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({
       authenticated: true,
@@ -147,7 +147,7 @@ export function createAdminAuthRouter() {
     });
   });
 
-  router.post('/login', adminLoginRateLimit, async (req, res, next) => {
+  router.post('/login', ...adminLoginRateLimit, async (req, res, next) => {
     const origin = req.get('origin');
     if (origin) {
       try {
@@ -189,7 +189,7 @@ export function createAdminAuthRouter() {
     }
   });
 
-  router.post('/logout', adminLogoutRateLimit, requireAdmin, requireAdminCsrf, async (req, res, next) => {
+  router.post('/logout', ...adminLogoutRateLimit, requireAdmin, requireAdminCsrf, async (req, res, next) => {
     try {
       const token = readCookie(req);
       await pool.execute(
