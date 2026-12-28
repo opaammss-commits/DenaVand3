@@ -79,7 +79,7 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 
 ## Important implementation boundary
 
-This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
+This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, or payment gateway processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
 
 
 ## Storefront data boundary
