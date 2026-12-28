@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import fs from 'node:fs/promises';
+import { constants } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from '../db/pool.js';
@@ -22,7 +23,7 @@ async function copyMedia(source, target) {
     const sourcePath = path.join(source, entry.name);
     const stat = await fs.lstat(sourcePath);
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Media backup encountered a non-regular file.');
-    await fs.copyFile(sourcePath, path.join(target, entry.name), fs.constants?.COPYFILE_EXCL || 1);
+    await fs.copyFile(sourcePath, path.join(target, entry.name), constants.COPYFILE_EXCL);
     count++;
   }
   return count;
