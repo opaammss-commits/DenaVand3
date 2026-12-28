@@ -1,8 +1,19 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
+import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
+const adminCrudReadRateLimit = createRateLimiter({
+  name: 'admin-crud-read',
+  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'ADMIN_READ_RATE_LIMITED'
+});
+const adminCrudWriteRateLimit = createRateLimiter({
+  name: 'admin-crud-write',
+  rules: [{ id: 'ip', max: 60, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'ADMIN_WRITE_RATE_LIMITED'
+});
 const ORDER_STATUSES = new Set(['pending', 'processing', 'shipped', 'delivered', 'cancelled']);
 
 function badRequest(message = 'INVALID_REQUEST') {
@@ -32,7 +43,7 @@ function normalizePhone(value) {
   return phone;
 }
 
-router.get('/customers', requireAdmin, requireAdminPermission('customers:read'), async (_req, res, next) => {
+router.get('/customers', adminCrudReadRateLimit, requireAdmin, requireAdminPermission('customers:read'), async (_req, res, next) => {
   try {
     const [rows] = await pool.execute(`
       SELECT c.id, c.name, c.email, c.phone, c.is_active, c.email_verified_at, c.phone_verified_at,
@@ -59,7 +70,7 @@ router.get('/customers', requireAdmin, requireAdminPermission('customers:read'),
   } catch (error) { next(error); }
 });
 
-router.post('/customers', requireAdmin, requireAdminPermission('customers:write'), requireAdminCsrf, async (req, res, next) => {
+router.post('/customers', adminCrudWriteRateLimit, requireAdmin, requireAdminPermission('customers:write'), requireAdminCsrf, async (req, res, next) => {
   try {
     const name = normalizeText(req.body?.name, 160, true);
     const email = normalizeEmail(req.body?.email);
@@ -72,7 +83,7 @@ router.post('/customers', requireAdmin, requireAdminPermission('customers:write'
   } catch (error) { next(error); }
 });
 
-router.patch('/customers/:id', requireAdmin, requireAdminPermission('customers:write'), requireAdminCsrf, async (req, res, next) => {
+router.patch('/customers/:id', adminCrudWriteRateLimit, requireAdmin, requireAdminPermission('customers:write'), requireAdminCsrf, async (req, res, next) => {
   if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'INVALID_CUSTOMER_ID' });
   try {
     const allowed = ['name','email','phone','active'];
@@ -103,7 +114,7 @@ router.patch('/customers/:id', requireAdmin, requireAdminPermission('customers:w
 router.get('/orders/:orderNumber', (req, res, next) => {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });
   next();
-}, requireAdmin, requireAdminPermission('orders:read'), async (req, res, next) => {
+}, adminCrudReadRateLimit, requireAdmin, requireAdminPermission('orders:read'), async (req, res, next) => {
   try {
     const [orders] = await pool.execute(
       'SELECT id, order_number, customer_id, status, payment_status, subtotal, discount_total, shipping_total, grand_total, customer_snapshot, shipping_snapshot, notes, placed_at, created_at, updated_at FROM orders WHERE order_number=? LIMIT 1',
@@ -130,7 +141,7 @@ router.get('/orders/:orderNumber', (req, res, next) => {
 router.patch('/orders/:orderNumber', (req, res, next) => {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(req.params.orderNumber)) return res.status(400).json({ error: 'INVALID_ORDER_NUMBER' });
   next();
-}, requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
+}, adminCrudWriteRateLimit, requireAdmin, requireAdminPermission('orders:write'), requireAdminCsrf, async (req, res, next) => {
   const { status, notes } = req.body || {};
   if ((status !== undefined && !ORDER_STATUSES.has(status)) ||
       (notes !== undefined && (typeof notes !== 'string' || notes.length > 4000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(notes))) ||
