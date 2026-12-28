@@ -46,7 +46,7 @@ const uploaded = await fetch(base + '/api/media', {
 });
 const payload = await uploaded.json().catch(() => ({}));
 assert(uploaded.status === 201 && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.data?.url || ''),
-  'Valid raster image upload did not return an opaque media URL');
+  `Valid raster image upload did not return an opaque media URL (HTTP ${uploaded.status}; ${JSON.stringify(payload)})`);
 
 const served = await fetch(base + payload.data.url);
 const servedBytes = Buffer.from(await served.arrayBuffer());
