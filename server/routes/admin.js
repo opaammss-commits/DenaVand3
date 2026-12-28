@@ -1,19 +1,20 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
-const adminStateReadRateLimit = createRateLimiter({
+const adminStateReadRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-state-read',
-  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_READ_RATE_LIMITED'
-});
-const adminStateWriteRateLimit = createRateLimiter({
+}));
+const adminStateWriteRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-state-write',
-  rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_WRITE_RATE_LIMITED'
-});
+}));
 const STATE_KEY = 'admin_state';
 const MAX_STATE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_KEYS = new Set([
