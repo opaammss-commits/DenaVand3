@@ -17,6 +17,7 @@ on:
       - feature/https-security-headers
       - feature/backup-restore
       - feature/security-audit-monitoring
+      - feature/dependency-maintenance
   pull_request:
     branches:
       - main
@@ -30,6 +31,8 @@ on:
       - feature/rate-limit-hardening
       - feature/session-hardening
       - feature/https-security-headers
+      - feature/security-audit-monitoring
+      - feature/dependency-maintenance
       - feature/backup-restore
 
 jobs:
