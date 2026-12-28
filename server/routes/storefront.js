@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
+import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
@@ -16,7 +17,11 @@ const PUBLIC_KEYS = [
   'denavand_discount_campaigns',
   'denavand_discount_settings'
 ];
-const requestWindows = new Map();
+const customRequestRateLimit = createRateLimiter({
+  name: 'custom-request',
+  rules: [{ id: 'ip', max: 5, windowMs: 10 * 60 * 1000, key: getClientIp }],
+  errorCode: 'REQUEST_RATE_LIMITED'
+});
 
 function parseJson(value, fallback = {}) {
   if (value && typeof value === 'object') return value;
@@ -34,20 +39,6 @@ function normalizePhone(value) {
   if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
   else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
   return /^09\d{9}$/.test(phone) ? phone : '';
-}
-
-function allowRequest(ip) {
-  const now = Date.now();
-  for (const [key, entry] of requestWindows) if (entry.resetAt <= now) requestWindows.delete(key);
-  const current = requestWindows.get(ip);
-  if (!current && requestWindows.size >= 10000) requestWindows.delete(requestWindows.keys().next().value);
-  if (!current || current.resetAt <= now) {
-    requestWindows.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
-    return true;
-  }
-  if (current.count >= 5) return false;
-  current.count += 1;
-  return true;
 }
 
 router.get('/storefront', async (_req, res, next) => {
@@ -84,13 +75,10 @@ router.get('/storefront', async (_req, res, next) => {
   }
 });
 
-router.post('/custom-requests', async (req, res, next) => {
+router.post('/custom-requests', customRequestRateLimit, async (req, res, next) => {
   const origin = req.get('origin');
   const expectedOrigin = req.protocol + '://' + req.get('host');
   if (origin && origin !== expectedOrigin) return res.status(403).json({ error: 'INVALID_ORIGIN' });
-
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-  if (!allowRequest(ip)) return res.status(429).json({ error: 'REQUEST_RATE_LIMITED' });
 
   const body = req.body || {};
   const name = typeof body.customerName === 'string' ? body.customerName.trim() : '';

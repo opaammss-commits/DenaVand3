@@ -1,11 +1,14 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
+import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_admin' : 'denavand_admin';
 const SESSION_TTL_SECONDS = 30 * 60;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_MAX_ATTEMPTS = 8;
-const attempts = new Map();
+const adminLoginRateLimit = createRateLimiter({
+  name: 'admin-login',
+  rules: [{ id: 'ip', max: 8, windowMs: 15 * 60 * 1000, key: getClientIp }],
+  errorCode: 'LOGIN_RATE_LIMITED'
+});
 
 // Permissions are enforced by the API, never by frontend visibility.
 // The legacy admin identity defaults to owner until a narrower role is configured.
@@ -134,7 +137,7 @@ export function createAdminAuthRouter() {
     });
   });
 
-  router.post('/login', (req, res) => {
+  router.post('/login', adminLoginRateLimit, async (req, res) => {
     const origin = req.get('origin');
     if (origin) {
       try {
@@ -149,18 +152,7 @@ export function createAdminAuthRouter() {
         (process.env.ADMIN_SESSION_SECRET || '').length < 48 || !role) {
       return res.status(503).json({ error: 'ADMIN_AUTH_NOT_CONFIGURED' });
     }
-    const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    for (const [key, value] of attempts) if (value.resetAt <= now) attempts.delete(key);
-    const current = attempts.get(ip);
-    if (current && current.resetAt <= now) attempts.delete(ip);
-    const record = attempts.get(ip) || { count: 0, resetAt: now + LOGIN_WINDOW_MS };
-    if (record.count >= LOGIN_MAX_ATTEMPTS) {
-      res.set('Retry-After', String(Math.ceil((record.resetAt - now) / 1000)));
-      return res.status(429).json({ error: 'LOGIN_RATE_LIMITED' });
-    }
-    record.count += 1;
-    attempts.set(ip, record);
+    const ip = getClientIp(req);
 
     const username = typeof req.body?.username === 'string' ? req.body.username : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -170,7 +162,7 @@ export function createAdminAuthRouter() {
       return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
     }
 
-    attempts.delete(ip);
+    await clearRateLimit('admin-login', 'ip', ip).catch(() => {});
     const { token, payload } = issueSession(role);
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     res.set('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}${secure}`);

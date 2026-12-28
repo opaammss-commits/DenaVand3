@@ -2,14 +2,30 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
+import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const scryptAsync = promisify(scrypt);
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_customer' : 'denavand_customer';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const LOGIN_MAX_ATTEMPTS = 8;
 const DUMMY_SALT = Buffer.alloc(16, 0x5a);
-const attempts = new Map();
+const customerRegisterRateLimit = createRateLimiter({
+  name: 'customer-register',
+  rules: [
+    { id: 'ip', max: 30, windowMs: 15 * 60 * 1000, key: getClientIp },
+    { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
+      key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` }
+  ],
+  errorCode: 'AUTH_RATE_LIMITED'
+});
+const customerLoginRateLimit = createRateLimiter({
+  name: 'customer-login',
+  rules: [
+    { id: 'ip', max: 60, windowMs: 15 * 60 * 1000, key: getClientIp },
+    { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
+      key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` }
+  ],
+  errorCode: 'AUTH_RATE_LIMITED'
+});
 
 function badRequest(code = 'INVALID_REQUEST') {
   return Object.assign(new Error(code), { status: 400, publicCode: code });
@@ -24,6 +40,13 @@ function normalizePhone(value) {
   else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
   if (!/^09\d{9}$/.test(phone)) throw badRequest('INVALID_PHONE');
   return phone;
+}
+function rateLimitPhone(value) {
+  if (typeof value !== 'string') return 'invalid';
+  let phone = normalizeDigits(value).replace(/[\s()-]/g, '');
+  if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
+  else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
+  return phone.slice(0, 32) || 'invalid';
 }
 function normalizeEmail(value) {
   if (value == null || value === '') return null;
@@ -100,21 +123,6 @@ function assertSameOrigin(req, res) {
     return false;
   }
 }
-function checkAttemptLimit(key, res) {
-  const now = Date.now();
-  for (const [storedKey, record] of attempts) {
-    if (record.resetAt <= now) attempts.delete(storedKey);
-  }
-  const record = attempts.get(key) || { count: 0, resetAt: now + LOGIN_WINDOW_MS };
-  if (record.count >= LOGIN_MAX_ATTEMPTS) {
-    res.set('Retry-After', String(Math.max(1, Math.ceil((record.resetAt - now) / 1000))));
-    res.status(429).json({ error: 'AUTH_RATE_LIMITED' });
-    return false;
-  }
-  record.count += 1;
-  attempts.set(key, record);
-  return true;
-}
 async function createSession(customerId, res) {
   const token = randomBytes(32).toString('base64url');
   const csrfToken = randomBytes(32).toString('base64url');
@@ -167,15 +175,13 @@ export function requireCustomerCsrf(req, res, next) {
 export function createCustomerAuthRouter() {
   const router = Router();
 
-  router.post('/register', async (req, res, next) => {
+  router.post('/register', customerRegisterRateLimit, async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
       const name = normalizeName(req.body && req.body.name);
       const phone = normalizePhone(req.body && req.body.phone);
       const email = normalizeEmail(req.body && req.body.email);
       const password = validatePassword(req.body && req.body.password);
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      if (!checkAttemptLimit('register:' + ip + ':' + phone, res)) return;
       const passwordHash = await hashPassword(password);
       const [result] = await pool.execute(
         'INSERT INTO customers (name, email, phone, password_hash, is_active) VALUES (?, ?, ?, ?, 1)',
@@ -192,14 +198,12 @@ export function createCustomerAuthRouter() {
     }
   });
 
-  router.post('/login', async (req, res, next) => {
+  router.post('/login', customerLoginRateLimit, async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
       const phone = normalizePhone(req.body && req.body.phone);
       const password = typeof (req.body && req.body.password) === 'string' ? req.body.password : '';
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const key = 'login:' + ip + ':' + phone;
-      if (!checkAttemptLimit(key, res)) return;
+      const ip = getClientIp(req);
       const [rows] = await pool.execute(
         'SELECT id, name, email, phone, password_hash, phone_verified_at, email_verified_at ' +
         'FROM customers WHERE phone=? AND is_active=1 LIMIT 1',
@@ -214,7 +218,7 @@ export function createCustomerAuthRouter() {
       }
       if (!valid) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
       const csrfToken = await createSession(customer.id, res);
-      attempts.delete(key);
+      await clearRateLimit('customer-login', 'ip-phone', `${ip}:${phone}`).catch(() => {});
       res.set('Cache-Control', 'no-store').json({
         authenticated: true, csrfToken,
         customer: {
