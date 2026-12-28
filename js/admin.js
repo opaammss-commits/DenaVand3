@@ -696,7 +696,8 @@ function renderProductEditor(el, prod = null) {
             : `<span class="text-muted" style="font-size:0.66rem;">کاور</span>`}
           <button type="button" class="text-error" data-rem-img="${idx}" style="font-size:0.68rem;">حذف</button>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     grid.querySelectorAll('[data-img-alt]').forEach((inp) =>
       inp.addEventListener('input', () => {
