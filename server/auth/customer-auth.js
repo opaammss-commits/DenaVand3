@@ -1,31 +1,46 @@
+import { rateLimit } from 'express-rate-limit';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { clearRateLimit, createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const scryptAsync = promisify(scrypt);
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_customer' : 'denavand_customer';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const DUMMY_SALT = Buffer.alloc(16, 0x5a);
-const customerRegisterRateLimit = createRateLimiter({
+const customerSessionRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-session-read',
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'AUTH_RATE_LIMITED'
+}));
+const customerLogoutRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-session-logout',
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'AUTH_RATE_LIMITED'
+}));
+const customerRegisterIpRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-register',
-  rules: [
-    { id: 'ip', max: 30, windowMs: 15 * 60 * 1000, key: getClientIp },
-    { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
-      key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` }
-  ],
+  rule: { id: 'ip', max: 30, windowMs: 15 * 60 * 1000, key: getClientIp },
   errorCode: 'AUTH_RATE_LIMITED'
-});
-const customerLoginRateLimit = createRateLimiter({
+}));
+const customerRegisterPhoneRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-register',
+  rule: { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
+    key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` },
+  errorCode: 'AUTH_RATE_LIMITED'
+}));
+const customerLoginIpRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-login',
-  rules: [
-    { id: 'ip', max: 60, windowMs: 15 * 60 * 1000, key: getClientIp },
-    { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
-      key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` }
-  ],
+  rule: { id: 'ip', max: 60, windowMs: 15 * 60 * 1000, key: getClientIp },
   errorCode: 'AUTH_RATE_LIMITED'
-});
+}));
+const customerLoginPhoneRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-login',
+  rule: { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
+    key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` },
+  errorCode: 'AUTH_RATE_LIMITED'
+}));
 
 function badRequest(code = 'INVALID_REQUEST') {
   return Object.assign(new Error(code), { status: 400, publicCode: code });
@@ -81,7 +96,7 @@ async function hashPassword(password) {
   return 'scrypt$' + salt.toString('hex') + '$' + Buffer.from(derived).toString('hex');
 }
 async function verifyPassword(password, encoded) {
-  if (typeof encoded !== 'string') return false;
+  if (typeof password !== 'string' || password.length < 12 || password.length > 256 || typeof encoded !== 'string') return false;
   const [scheme, saltHex, hashHex] = encoded.split('$');
   if (scheme !== 'scrypt' || !/^[a-f0-9]{32}$/i.test(saltHex || '') ||
       !/^[a-f0-9]{128}$/i.test(hashHex || '')) return false;
@@ -175,7 +190,7 @@ export function requireCustomerCsrf(req, res, next) {
 export function createCustomerAuthRouter() {
   const router = Router();
 
-  router.post('/register', customerRegisterRateLimit, async (req, res, next) => {
+  router.post('/register', customerRegisterIpRateLimit, customerRegisterPhoneRateLimit, async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
       const name = normalizeName(req.body && req.body.name);
@@ -198,7 +213,7 @@ export function createCustomerAuthRouter() {
     }
   });
 
-  router.post('/login', customerLoginRateLimit, async (req, res, next) => {
+  router.post('/login', customerLoginIpRateLimit, customerLoginPhoneRateLimit, async (req, res, next) => {
     if (!assertSameOrigin(req, res)) return;
     try {
       const phone = normalizePhone(req.body && req.body.phone);
@@ -210,13 +225,10 @@ export function createCustomerAuthRouter() {
         [phone]
       );
       const customer = rows[0];
-      let valid = false;
-      if (customer && password.length <= 256 && typeof customer.password_hash === 'string') {
-        valid = await verifyPassword(password, customer.password_hash);
-      } else {
-        await scryptAsync(password.slice(0, 256), DUMMY_SALT, 64);
-      }
-      if (!valid) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+      // Verify through one bounded helper; an unknown account still performs dummy work.
+      const passwordMatches = await verifyPassword(password, customer?.password_hash);
+      if (!customer) await scryptAsync(password.slice(0, 256), DUMMY_SALT, 64);
+      if (!customer || !passwordMatches) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
       const csrfToken = await createSession(customer.id, res);
       await clearRateLimit('customer-login', 'ip-phone', `${ip}:${phone}`).catch(() => {});
       res.set('Cache-Control', 'no-store').json({
@@ -232,14 +244,14 @@ export function createCustomerAuthRouter() {
     }
   });
 
-  router.get('/session', requireCustomer, (req, res) => {
+  router.get('/session', customerSessionRateLimit, requireCustomer, (req, res) => {
     res.set('Cache-Control', 'no-store').json({
       authenticated: true, csrfToken: req.customerSession.csrfToken,
       customer: req.customerSession.customer
     });
   });
 
-  router.post('/logout', requireCustomer, requireCustomerCsrf, async (req, res, next) => {
+  router.post('/logout', customerLogoutRateLimit, requireCustomer, requireCustomerCsrf, async (req, res, next) => {
     try {
       await pool.execute(
         'UPDATE customer_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL',

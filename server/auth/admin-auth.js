@@ -1,15 +1,26 @@
+import { rateLimit } from 'express-rate-limit';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { clearRateLimit, createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_admin' : 'denavand_admin';
 const SESSION_TTL_SECONDS = 30 * 60;
-const adminLoginRateLimit = createRateLimiter({
+const adminSessionRateLimit = rateLimit(createRateLimitOptions({
+  name: 'admin-session-read',
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'ADMIN_READ_RATE_LIMITED'
+}));
+const adminLogoutRateLimit = rateLimit(createRateLimitOptions({
+  name: 'admin-session-logout',
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'ADMIN_AUTH_RATE_LIMITED'
+}));
+const adminLoginRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-login',
-  rules: [{ id: 'ip', max: 8, windowMs: 15 * 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 8, windowMs: 15 * 60 * 1000, key: getClientIp },
   errorCode: 'LOGIN_RATE_LIMITED'
-});
+}));
 
 export const ADMIN_ROLE_PERMISSIONS = Object.freeze({
   owner: Object.freeze(['*']),
@@ -36,6 +47,7 @@ function safeEqual(a, b) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 function verifyPassword(password) {
+  if (typeof password !== 'string' || password.length < 14 || password.length > 256) return false;
   const encoded = process.env.ADMIN_PASSWORD_HASH || '';
   const [salt, expectedHex] = encoded.split(':');
   if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || '')) return false;
@@ -126,7 +138,7 @@ export function requireAdminCsrf(req, res, next) {
 export function createAdminAuthRouter() {
   const router = Router();
 
-  router.get('/session', requireAdmin, (req, res) => {
+  router.get('/session', adminSessionRateLimit, requireAdmin, (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({
       authenticated: true,
@@ -157,8 +169,9 @@ export function createAdminAuthRouter() {
     const username = typeof req.body?.username === 'string' ? req.body.username : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const usernameOk = username.length > 0 && username.length <= 100 && safeEqual(username, process.env.ADMIN_USERNAME || '');
-    const passwordOk = password.length >= 14 && password.length <= 256 && verifyPassword(password);
-    if (!usernameOk || !passwordOk) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    // Always perform the bounded password verification independently of the username check.
+    const passwordOk = verifyPassword(password);
+    if (!(usernameOk && passwordOk)) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
 
     try {
       const ip = getClientIp(req);
@@ -177,7 +190,7 @@ export function createAdminAuthRouter() {
     }
   });
 
-  router.post('/logout', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+  router.post('/logout', adminLogoutRateLimit, requireAdmin, requireAdminCsrf, async (req, res, next) => {
     try {
       const token = readCookie(req);
       await pool.execute(

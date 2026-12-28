@@ -1,8 +1,14 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
+const publicStorefrontReadRateLimit = rateLimit(createRateLimitOptions({
+  name: 'public-storefront-read',
+  rule: { id: 'ip', max: 60, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'PUBLIC_READ_RATE_LIMITED'
+}));
 const STATE_KEY = 'admin_state';
 const PUBLIC_KEYS = [
   'denavand_homepage_config',
@@ -17,11 +23,11 @@ const PUBLIC_KEYS = [
   'denavand_discount_campaigns',
   'denavand_discount_settings'
 ];
-const customRequestRateLimit = createRateLimiter({
+const customRequestRateLimit = rateLimit(createRateLimitOptions({
   name: 'custom-request',
-  rules: [{ id: 'ip', max: 5, windowMs: 10 * 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 5, windowMs: 10 * 60 * 1000, key: getClientIp },
   errorCode: 'REQUEST_RATE_LIMITED'
-});
+}));
 
 function parseJson(value, fallback = {}) {
   if (value && typeof value === 'object') return value;
@@ -41,7 +47,7 @@ function normalizePhone(value) {
   return /^09\d{9}$/.test(phone) ? phone : '';
 }
 
-router.get('/storefront', async (_req, res, next) => {
+router.get('/storefront', publicStorefrontReadRateLimit, async (_req, res, next) => {
   try {
     const [[products], [categories], [journal], [settingsRows]] = await Promise.all([
       pool.execute('SELECT payload FROM products WHERE is_active = 1 ORDER BY created_at DESC LIMIT 5000'),

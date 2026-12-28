@@ -1,8 +1,20 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
+const adminStateReadRateLimit = rateLimit(createRateLimitOptions({
+  name: 'admin-state-read',
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'ADMIN_READ_RATE_LIMITED'
+}));
+const adminStateWriteRateLimit = rateLimit(createRateLimitOptions({
+  name: 'admin-state-write',
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
+  errorCode: 'ADMIN_WRITE_RATE_LIMITED'
+}));
 const STATE_KEY = 'admin_state';
 const MAX_STATE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_KEYS = new Set([
@@ -184,7 +196,7 @@ async function saveCatalog(connection, state) {
   }
 }
 
-router.get('/state', requireAdmin, requireAdminPermission('admin:state:read'), async (_req, res, next) => {
+router.get('/state', adminStateReadRateLimit, requireAdmin, requireAdminPermission('admin:state:read'), async (_req, res, next) => {
   try {
     const state = await loadState(pool);
     res.set('Cache-Control', 'no-store');
@@ -192,7 +204,7 @@ router.get('/state', requireAdmin, requireAdminPermission('admin:state:read'), a
   } catch (error) { next(error); }
 });
 
-router.put('/state', requireAdmin, requireAdminPermission('admin:state:write'), requireAdminCsrf, async (req, res, next) => {
+router.put('/state', adminStateWriteRateLimit, requireAdmin, requireAdminPermission('admin:state:write'), requireAdminCsrf, async (req, res, next) => {
   const serialized = JSON.stringify(req.body?.data);
   if (!req.body?.data || typeof req.body.data !== 'object' || Array.isArray(req.body.data) ||
       Buffer.byteLength(serialized || '') > MAX_STATE_BYTES) {

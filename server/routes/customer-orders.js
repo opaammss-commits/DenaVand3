@@ -1,24 +1,32 @@
+import { rateLimit } from 'express-rate-limit';
 import { randomBytes, createHash } from 'node:crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireCustomer, requireCustomerCsrf } from '../auth/customer-auth.js';
 import { evaluateCartDiscounts, recordDiscountRedemptions, normalizeCode } from '../../js/discount-engine.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 100;
 const MAX_MONEY = 9000000000000;
-const customerOrderRateLimit = createRateLimiter({
-  name: 'customer-order-create',
-  rules: [
-    { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
-    { id: 'customer', max: 30, windowMs: 10 * 60 * 1000,
-      key: req => String(req.customerSession?.customerId || '') }
-  ],
+const customerOrderAuthRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-order-auth',
+  rule: { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
   errorCode: 'ORDER_RATE_LIMITED'
-});
+}));
+const customerOrderIpRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-order-create',
+  rule: { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
+  errorCode: 'ORDER_RATE_LIMITED'
+}));
+const customerOrderCustomerRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-order-create',
+  rule: { id: 'customer', max: 30, windowMs: 10 * 60 * 1000,
+    key: req => String(req.customerSession?.customerId || '') },
+  errorCode: 'ORDER_RATE_LIMITED'
+}));
 
 function fail(status, code) {
   return Object.assign(new Error(code), { status, publicCode: code });
@@ -91,7 +99,7 @@ function hashIdempotency(value, customerId) {
   return createHash('sha256').update(String(customerId) + ':' + value).digest('hex');
 }
 
-router.post('/orders', requireCustomer, requireCustomerCsrf, customerOrderRateLimit, async (req, res, next) => {
+router.post('/orders', customerOrderAuthRateLimit, requireCustomer, requireCustomerCsrf, customerOrderIpRateLimit, customerOrderCustomerRateLimit, async (req, res, next) => {
   let connection;
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
@@ -313,7 +321,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, customerOrderRateLi
   }
 });
 
-router.get('/orders', requireCustomer, async (req, res, next) => {
+router.get('/orders', customerOrderIpRateLimit, requireCustomer, customerOrderCustomerRateLimit, async (req, res, next) => {
   try {
     const [orders] = await pool.execute(
       'SELECT order_number, status, payment_status, subtotal, discount_total, shipping_total, grand_total, created_at FROM orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 100',

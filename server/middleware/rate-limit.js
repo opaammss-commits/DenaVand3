@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto';
+import { rateLimit } from 'express-rate-limit';
 import { pool } from '../db/pool.js';
 
+const limiterRegistry = new Map();
 let cleanupCounter = 0;
 
 export function getClientIp(req) {
@@ -13,111 +15,112 @@ function bucketHash(name, ruleId, key) {
   return createHmac('sha256', secret).update(name + ':' + ruleId + ':' + key).digest('hex');
 }
 
-function setRateHeaders(res, counters, nowSeconds) {
-  if (!counters.length) return;
-  const limit = Math.min(...counters.map(item => item.max));
-  const remaining = Math.max(0, Math.min(...counters.map(item => item.max - item.count)));
-  const reset = Math.max(0, Math.min(...counters.map(item => item.resetAt)) - nowSeconds);
-  res.set({
-    'RateLimit-Limit': String(limit),
-    'RateLimit-Remaining': String(remaining),
-    'RateLimit-Reset': String(reset),
-    'X-RateLimit-Limit': String(limit),
-    'X-RateLimit-Remaining': String(remaining),
-    'X-RateLimit-Reset': String(reset)
-  });
-}
-
-export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
-  if (!/^[a-z0-9-]{3,64}$/.test(name) || !Array.isArray(rules) || !rules.length) {
-    throw new TypeError('Invalid rate limiter configuration');
+class MySqlRateLimitStore {
+  constructor(name, rule) {
+    this.name = name;
+    this.rule = rule;
+    this.windowMs = rule.windowMs;
   }
 
-  return async function databaseRateLimit(req, res, next) {
+  init(options) {
+    this.windowMs = options.windowMs;
+  }
+
+  getWindow() {
     const nowSeconds = Math.floor(Date.now() / 1000);
-    let buckets;
-    try {
-      buckets = rules.map(rule => {
-      const key = rule.key(req);
-      if (typeof key !== 'string' || !key) return null;
-      const windowSeconds = Math.max(1, Math.ceil(rule.windowMs / 1000));
-      const windowStart = Math.floor(nowSeconds / windowSeconds) * windowSeconds;
-      return {
-        id: rule.id,
-        max: rule.max,
-        bucketKey: bucketHash(name, rule.id, key),
-        windowStart,
-        resetAt: windowStart + windowSeconds
-      };
-      }).filter(Boolean);
-    } catch (error) {
-      return next(error);
-    }
+    const windowSeconds = Math.max(1, Math.ceil(this.windowMs / 1000));
+    const windowStart = Math.floor(nowSeconds / windowSeconds) * windowSeconds;
+    return { nowSeconds, windowStart, resetAt: windowStart + windowSeconds };
+  }
 
-    if (!buckets.length) return next();
+  async increment(key) {
+    const bucketKey = bucketHash(this.name, this.rule.id, key);
+    const { nowSeconds, windowStart, resetAt } = this.getWindow();
+    const connection = await pool.getConnection();
 
-    let connection;
     try {
-      connection = await pool.getConnection();
       await connection.beginTransaction();
-      const counters = [];
-      let exceeded = null;
-
-      for (const bucket of buckets) {
-        await connection.execute(
-          `INSERT INTO api_rate_limits (bucket_key, window_started_at, request_count, expires_at)
-           VALUES (?, ?, 1, ?)
-           ON DUPLICATE KEY UPDATE
-             request_count = IF(window_started_at = ?, request_count + 1, 1),
-             expires_at = ?,
-             window_started_at = ?`,
-          [bucket.bucketKey, bucket.windowStart, bucket.resetAt,
-            bucket.windowStart, bucket.resetAt, bucket.windowStart]
-        );
-        const [rows] = await connection.execute(
-          'SELECT request_count FROM api_rate_limits WHERE bucket_key = ? FOR UPDATE',
-          [bucket.bucketKey]
-        );
-        const count = Number(rows[0]?.request_count || 0);
-        const counter = { ...bucket, count };
-        counters.push(counter);
-        if (count > bucket.max && !exceeded) exceeded = counter;
-      }
-
-      if (exceeded) {
-        await connection.commit();
-        const retryAfter = Math.max(1, exceeded.resetAt - nowSeconds);
-        setRateHeaders(res, counters, nowSeconds);
-        res.set('Retry-After', String(retryAfter));
-        return res.status(429).json({ error: errorCode });
-      }
-
+      await connection.execute(
+        `INSERT INTO api_rate_limits (bucket_key, window_started_at, request_count, expires_at)
+         VALUES (?, ?, 1, ?)
+         ON DUPLICATE KEY UPDATE
+           request_count = IF(window_started_at = ?, request_count + 1, 1),
+           expires_at = ?,
+           window_started_at = ?`,
+        [bucketKey, windowStart, resetAt, windowStart, resetAt, windowStart]
+      );
+      const [rows] = await connection.execute(
+        'SELECT request_count FROM api_rate_limits WHERE bucket_key = ? FOR UPDATE',
+        [bucketKey]
+      );
+      const totalHits = Number(rows[0]?.request_count || 0);
       await connection.commit();
-      setRateHeaders(res, counters, nowSeconds);
 
       cleanupCounter += 1;
       if (cleanupCounter % 500 === 0) {
-        await connection.execute(
-          'DELETE FROM api_rate_limits WHERE expires_at < ? LIMIT 500',
-          [nowSeconds]
-        ).catch(() => {});
+        pool.execute('DELETE FROM api_rate_limits WHERE expires_at < ? LIMIT 500', [nowSeconds]).catch(() => {});
       }
-      return next();
+
+      return { totalHits, resetTime: new Date(resetAt * 1000) };
     } catch (error) {
-      if (connection) {
-        try { await connection.rollback(); } catch { /* Preserve the original error. */ }
-      }
-      return next(error);
+      try { await connection.rollback(); } catch { /* Preserve the original store error. */ }
+      throw error;
     } finally {
-      connection?.release();
+      connection.release();
     }
+  }
+
+  async decrement(key) {
+    const bucketKey = bucketHash(this.name, this.rule.id, key);
+    const { nowSeconds, windowStart } = this.getWindow();
+    await pool.execute(
+      'UPDATE api_rate_limits SET request_count = GREATEST(request_count - 1, 0) WHERE bucket_key = ? AND window_started_at = ? AND expires_at > ?',
+      [bucketKey, windowStart, nowSeconds]
+    );
+  }
+
+  async resetKey(key) {
+    const bucketKey = bucketHash(this.name, this.rule.id, key);
+    await pool.execute('DELETE FROM api_rate_limits WHERE bucket_key = ?', [bucketKey]);
+  }
+
+  async resetAll() {
+    await pool.execute('DELETE FROM api_rate_limits');
+  }
+}
+
+export function createRateLimitOptions({ name, rule, errorCode = 'RATE_LIMITED' }) {
+  if (!/^[a-z0-9-]{3,64}$/.test(name) ||
+      !rule || !/^[a-z0-9-]{1,64}$/.test(rule.id) ||
+      !Number.isSafeInteger(rule.max) || rule.max < 1 ||
+      !Number.isFinite(rule.windowMs) || rule.windowMs < 1000 ||
+      typeof rule.key !== 'function') {
+    throw new TypeError('Invalid rate limiter configuration');
+  }
+
+  const store = new MySqlRateLimitStore(name, rule);
+  limiterRegistry.set(name + ':' + rule.id, store);
+
+  return {
+    windowMs: rule.windowMs,
+    limit: rule.max,
+    store,
+    keyGenerator: req => rule.key(req),
+    skip: req => {
+      const key = rule.key(req);
+      return typeof key !== 'string' || key.length === 0;
+    },
+    standardHeaders: 'draft-6',
+    legacyHeaders: true,
+    validate: { keyGeneratorIpFallback: false },
+    passOnStoreError: false,
+    handler: (_req, res) => res.status(429).json({ error: errorCode })
   };
 }
 
 export async function clearRateLimit(name, ruleId, key) {
   if (typeof key !== 'string' || !key) return;
-  await pool.execute(
-    'DELETE FROM api_rate_limits WHERE bucket_key = ?',
-    [bucketHash(name, ruleId, key)]
-  );
+  const store = limiterRegistry.get(name + ':' + ruleId);
+  if (!store) return;
+  await store.resetKey(key);
 }
