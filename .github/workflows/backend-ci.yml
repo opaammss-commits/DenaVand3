@@ -95,6 +95,8 @@ jobs:
       - run: npm run build
       - name: Check JavaScript syntax
         run: |
+          node --check js/discount-engine.js
+          node --check server/scripts/discount-code-smoke.js
           node --check server/middleware/api-security.js
           node --check server/middleware/rate-limit.js
           node --check server/routes/catalog.js
@@ -152,6 +154,7 @@ jobs:
           done
           node --input-type=module -e "import fs from 'node:fs'; const h=JSON.parse(fs.readFileSync('/tmp/health.json','utf8')); if(h.status!=='ok'||h.database!=='connected') process.exit(1);"
           node server/scripts/api-security-smoke.js
+          node server/scripts/discount-code-smoke.js
           node server/scripts/xss-output-smoke.js
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/products > /tmp/products.json
           curl --silent --show-error --fail http://127.0.0.1:3210/api/v1/categories > /tmp/categories.json
