@@ -195,7 +195,7 @@ async function saveCatalog(connection, state) {
   }
 }
 
-router.get('/state', ...adminStateReadRateLimit, requireAdmin, requireAdminPermission('admin:state:read'), async (_req, res, next) => {
+router.get('/state', adminStateReadRateLimit, requireAdmin, requireAdminPermission('admin:state:read'), async (_req, res, next) => {
   try {
     const state = await loadState(pool);
     res.set('Cache-Control', 'no-store');
@@ -203,7 +203,7 @@ router.get('/state', ...adminStateReadRateLimit, requireAdmin, requireAdminPermi
   } catch (error) { next(error); }
 });
 
-router.put('/state', ...adminStateWriteRateLimit, requireAdmin, requireAdminPermission('admin:state:write'), requireAdminCsrf, async (req, res, next) => {
+router.put('/state', adminStateWriteRateLimit, requireAdmin, requireAdminPermission('admin:state:write'), requireAdminCsrf, async (req, res, next) => {
   const serialized = JSON.stringify(req.body?.data);
   if (!req.body?.data || typeof req.body.data !== 'object' || Array.isArray(req.body.data) ||
       Buffer.byteLength(serialized || '') > MAX_STATE_BYTES) {
