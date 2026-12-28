@@ -31,12 +31,15 @@ if (names.length !== manifest.tables.length || names.some((name) => !allowedTabl
     snapshot.tables.some((table) => !Array.isArray(table.rows))) {
   throw new Error('Backup contains unknown, duplicate, or malformed table data.');
 }
-if (!Number.isInteger(manifest.mediaFiles) || manifest.mediaFiles !== mediaEntries.length) {\n  throw new Error('Backup media file count does not match manifest.');\n}\nfor (const table of manifest.tables) {
+for (const table of manifest.tables) {
   const match = snapshot.tables.find((candidate) => candidate.name === table.name);
   if (!match || match.rows.length !== table.rowCount) throw new Error('Backup row counts do not match manifest.');
 }
 const mediaSource = path.join(source, 'private-media');
 const mediaEntries = await fs.readdir(mediaSource).catch((error) => error.code === 'ENOENT' ? [] : Promise.reject(error));
+if (!Number.isInteger(manifest.mediaFiles) || manifest.mediaFiles !== mediaEntries.length) {
+  throw new Error('Backup media file count does not match manifest.');
+}
 for (const name of mediaEntries) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.webp$/i.test(name)) {
     throw new Error('Backup contains an unexpected media filename.');
