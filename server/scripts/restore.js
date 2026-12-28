@@ -75,8 +75,16 @@ try {
       for (const row of rows) {
         const values = columns.map((column) => {
           const value = row[column];
-          return value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && !(value instanceof Date)
-            ? JSON.stringify(value) : value;
+          if (value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && !(value instanceof Date)) {
+            return JSON.stringify(value);
+          }
+          // MySQL DATETIME columns are serialized as ISO-8601 strings in JSON snapshots.
+          // Convert UTC ISO timestamps back to MySQL's DATETIME literal format.
+          if (typeof value === 'string' &&
+              /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(value)) {
+            return value.replace('T', ' ').replace(/\\.\\d{1,3}Z$/, '').replace(/Z$/, '');
+          }
+          return value;
         });
         await connection.execute(sql, values);
       }
