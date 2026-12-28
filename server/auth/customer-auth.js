@@ -8,6 +8,16 @@ const scryptAsync = promisify(scrypt);
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_customer' : 'denavand_customer';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const DUMMY_SALT = Buffer.alloc(16, 0x5a);
+const customerSessionRateLimit = createRateLimiter({
+  name: 'customer-session-read',
+  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'AUTH_RATE_LIMITED'
+});
+const customerLogoutRateLimit = createRateLimiter({
+  name: 'customer-session-logout',
+  rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'AUTH_RATE_LIMITED'
+});
 const customerRegisterRateLimit = createRateLimiter({
   name: 'customer-register',
   rules: [
@@ -232,14 +242,14 @@ export function createCustomerAuthRouter() {
     }
   });
 
-  router.get('/session', requireCustomer, (req, res) => {
+  router.get('/session', customerSessionRateLimit, requireCustomer, (req, res) => {
     res.set('Cache-Control', 'no-store').json({
       authenticated: true, csrfToken: req.customerSession.csrfToken,
       customer: req.customerSession.customer
     });
   });
 
-  router.post('/logout', requireCustomer, requireCustomerCsrf, async (req, res, next) => {
+  router.post('/logout', customerLogoutRateLimit, requireCustomer, requireCustomerCsrf, async (req, res, next) => {
     try {
       await pool.execute(
         'UPDATE customer_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL',
