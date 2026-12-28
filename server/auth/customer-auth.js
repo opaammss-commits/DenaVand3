@@ -43,7 +43,7 @@ function normalizePhone(value) {
 }
 function rateLimitPhone(value) {
   if (typeof value !== 'string') return 'invalid';
-  let phone = normalizeDigits(value).replace(/[\\s()-]/g, '');
+  let phone = normalizeDigits(value).replace(/[\s()-]/g, '');
   if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
   else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
   return phone.slice(0, 32) || 'invalid';
