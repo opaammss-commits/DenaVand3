@@ -313,7 +313,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, customerOrderRateLi
   }
 });
 
-router.get('/orders', requireCustomer, async (req, res, next) => {
+router.get('/orders', customerOrderRateLimit, requireCustomer, async (req, res, next) => {
   try {
     const [orders] = await pool.execute(
       'SELECT order_number, status, payment_status, subtotal, discount_total, shipping_total, grand_total, created_at FROM orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 100',
