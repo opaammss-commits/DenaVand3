@@ -29,7 +29,7 @@ const mediaHeaders = {
   'X-CSRF-Token': adminLogin.payload.csrfToken,
   'Content-Type': 'application/octet-stream'
 };
-for (let i = 0; i < 116; i += 1) {
+for (let i = 0; i < 117; i += 1) {
   const result = await fetch(base + '/api/media', {
     method: 'POST', headers: mediaHeaders, body: Buffer.from('not-an-image')
   });
