@@ -21,6 +21,11 @@ const mediaUploadRateLimit = createRateLimiter({
   rules: [{ id: 'ip', max: 120, windowMs: 60 * 60 * 1000, key: getClientIp }],
   errorCode: 'MEDIA_RATE_LIMITED'
 });
+const mediaReadRateLimit = createRateLimiter({
+  name: 'media-read',
+  rules: [{ id: 'ip', max: 300, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'MEDIA_READ_RATE_LIMITED'
+});
 const MAX_PIXELS = 40_000_000;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -74,7 +79,7 @@ router.post('/media', requireAdmin, requireAdminPermission('catalog:write'), req
   }
 );
 
-router.get('/media/:id', async (req, res, next) => {
+router.get('/media/:id', mediaReadRateLimit, async (req, res, next) => {
   if (!ID_PATTERN.test(req.params.id)) return res.status(404).end();
   try {
     const filePath = path.join(mediaDir, `${req.params.id}.webp`);
