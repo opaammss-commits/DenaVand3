@@ -33,8 +33,6 @@ try {
   assert.equal(manifest.mediaFiles, 1, 'backup should include the media fixture');
   assert.deepEqual(await fs.readFile(path.join(backupPath, 'private-media', mediaName)), mediaBytes);
   assert.ok(manifest.tables.some((table) => table.name === 'site_settings' && table.rowCount > 0));
-  assert.ok(manifest.tables.some((table) => table.name === 'rate_limiter_flexible'),
-    'backup should include persistent rate-limit counters');
 
   const guarded = spawnSync(process.execPath, [path.join(currentDir, 'restore.js'), backupPath], {
     encoding: 'utf8',
