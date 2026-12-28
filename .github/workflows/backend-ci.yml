@@ -16,7 +16,6 @@ on:
       - feature/session-hardening
       - feature/https-security-headers
       - feature/backup-restore
-      - feature/backup-restore
       - feature/security-audit-monitoring
   pull_request:
     branches:
@@ -31,6 +30,7 @@ on:
       - feature/rate-limit-hardening
       - feature/session-hardening
       - feature/https-security-headers
+      - feature/backup-restore
 
 jobs:
   backend-smoke-test:
