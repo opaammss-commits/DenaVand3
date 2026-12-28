@@ -140,7 +140,7 @@ jobs:
           node server/index.js > /tmp/denavand-api.log 2>&1 &
           API_PID=$!
           SUPPORT_API_PID=''
-          cleanup() { grep -E 'api_error|security_audit_write_failed' /tmp/denavand-api.log || true; if [ -n "$SUPPORT_API_PID" ]; then kill "$SUPPORT_API_PID" 2>/dev/null || true; fi; kill "$API_PID" 2>/dev/null || true; }
+          cleanup() { grep -E 'api_error|security_audit_write_failed|media_processing_failed' /tmp/denavand-api.log || true; if [ -n "$SUPPORT_API_PID" ]; then kill "$SUPPORT_API_PID" 2>/dev/null || true; fi; kill "$API_PID" 2>/dev/null || true; }
           trap cleanup EXIT
           for attempt in {1..30}; do
             if curl --silent --fail http://127.0.0.1:3210/api/health > /tmp/health.json; then
