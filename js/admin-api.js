@@ -56,6 +56,22 @@ export function saveAdminState(state) {
   return saveQueue;
 }
 
+export async function uploadAdminImage(file) {
+  if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024) {
+    throw new Error('IMAGE_SIZE_LIMIT_EXCEEDED');
+  }
+  const response = await fetch('/api/media', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrfToken },
+    body: file
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || typeof payload.data?.url !== 'string') {
+    throw new Error(payload.error || 'IMAGE_UPLOAD_FAILED');
+  }
+  return payload.data.url;
+}
+
 export async function logoutAdmin() {
   await request('/api/admin/logout', {
     method: 'POST',
