@@ -18,6 +18,7 @@ on:
       - feature/admin-full-crud
       - feature/customer-auth-security
       - feature/server-side-access-control
+      - feature/api-input-security
 
 jobs:
   backend-smoke-test:
