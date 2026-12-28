@@ -71,7 +71,7 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 
 ## API rate limiting
 
-Sensitive endpoints use fixed-window counters stored in the MySQL `api_rate_limits` table. Keys are SHA-256 hashed before storage and counters are updated atomically. Limits are shared across application restarts and multiple Node instances using the same database. Expired rows are cleaned up opportunistically. If the rate-limit store is unavailable, protected requests fail closed rather than bypassing the limit.
+Sensitive endpoints use fixed-window counters stored in the MySQL `api_rate_limits` table. Keys are HMAC-SHA-256 hashed with the server's `ADMIN_SESSION_SECRET` before storage and counters are updated atomically. Limits are shared across application restarts and multiple Node instances using the same database. Expired rows are cleaned up opportunistically. If the rate-limit store is unavailable, protected requests fail closed rather than bypassing the limit.
 
 Current limits:
 - Admin login: 8 attempts per client IP per 15 minutes; successful authentication clears that IP's failed-login bucket.
