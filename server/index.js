@@ -64,9 +64,9 @@ if (process.env.NODE_ENV === 'production') {
   }));
 }
 
-app.use((error, _req, res, _next) => {
-  // Keep internal database and stack details out of public responses.
-  console.error('[api-error]', error);
+app.use((error, req, res, _next) => {
+  // Never send or persist raw error objects, SQL details, or request payloads to logs.
+  console.error(JSON.stringify({ event: 'api_error', requestId: req.securityRequestId || null, errorType: error?.name || 'Error', code: error?.publicCode || null }));
   if (res.headersSent) return;
   const parserStatus = error.type === 'entity.too.large' ? 413
     : (error.type === 'entity.parse.failed' || error.type === 'entity.verify.failed' ? 400 : null);
