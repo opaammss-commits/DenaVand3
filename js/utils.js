@@ -293,7 +293,7 @@ export function sanitizeSafeHref(raw) {
 export function sanitizeSafeImgSrc(raw) {
   const val = String(raw || '').trim();
   if (!val) return '';
-  if (/^https?:\/\//i.test(val) || val.startsWith('/') || /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(val)) {
+  if (/^https?:\/\//i.test(val) || /^\/(?!\/)[A-Za-z0-9_./-]+(?:\?[A-Za-z0-9_=&%-]*)?$/.test(val)) {
     return val;
   }
   return '';
