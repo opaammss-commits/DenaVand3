@@ -179,8 +179,8 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
 
     const siteSettings = state.denavand_site_settings && typeof state.denavand_site_settings === 'object'
       ? state.denavand_site_settings : {};
-    const shippingCost = money(siteSettings.shippingCost, 0);
-    const freeShippingThreshold = money(siteSettings.freeShippingThreshold, 0);
+    const shippingCost = money(siteSettings.shippingCost, 145000);
+    const freeShippingThreshold = money(siteSettings.freeShippingThreshold, 3500000);
     const courierSurcharge = money(siteSettings.courierSurcharge, 75000);
     const shippingTotal = shippingMethod === 'post'
       ? (freeShippingThreshold > 0 && finalSubtotal >= freeShippingThreshold ? 0 : shippingCost)
