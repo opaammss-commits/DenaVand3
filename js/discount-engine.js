@@ -118,15 +118,16 @@ export function generateCouponCode({ prefix = 'DNV', length = 8 } = {}) {
     throw new Error('A cryptographically secure random number generator is required.');
   }
 
+  const alphabetMask = alphabet.length - 1;
+  if ((alphabet.length & alphabetMask) !== 0) {
+    throw new Error('Coupon alphabet length must be a power of two.');
+  }
   let body = '';
-  const range = 0x100000000;
-  const unbiasedLimit = Math.floor(range / alphabet.length) * alphabet.length;
   while (body.length < safeLen) {
     const batchSize = Math.max(16, (safeLen - body.length) * 2);
     const values = cryptoApi.getRandomValues(new Uint32Array(batchSize));
     for (const value of values) {
-      if (value >= unbiasedLimit) continue;
-      body += alphabet[value % alphabet.length];
+      body += alphabet[value & alphabetMask];
       if (body.length === safeLen) break;
     }
   }
