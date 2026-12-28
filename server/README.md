@@ -107,6 +107,16 @@ Rate-limited responses return HTTP 429 with `Retry-After` and rate-limit headers
 - Production deployments must provide persistent writable storage for `MEDIA_STORAGE_DIR`, keep it outside the web root, and back it up. Do not mount this directory as a static public folder.
 - Existing Base64 data-image values in previously saved product or trust settings are legacy data and are not migrated automatically; convert/re-upload them before deploying the stricter frontend image allowlist.
 
+## Database and media backup / restore
+
+- Create a logical, point-in-time MySQL data snapshot and a copy of normalized private WebP uploads with `npm run db:backup -- ./backups`. The command creates a new timestamped directory containing `manifest.json`, `database.json`, and `private-media/`; files are created with owner-only permissions where supported.
+- The backup includes every base table in the configured database, including customer/order records, settings, schema migration records, hashed sessions, and rate-limit counters. It does not include database credentials, `.env`, application source, or schema DDL. Keep the matching application release and migration files; run `npm run db:migrate` against the target database before restoring.
+- Restore is intentionally destructive: first take a separate current backup, stop storefront/admin writes and uploads, then run `ALLOW_DESTRUCTIVE_RESTORE=true npm run db:restore -- ./backups/denavand-[timestamp]`. PowerShell: `$env:ALLOW_DESTRUCTIVE_RESTORE='true'; npm run db:restore -- .\\backups\\denavand-[timestamp]`. The restore replaces rows in the DENAVAND tables included in the backup; it does not drop tables or change schema. It copies backed-up media over matching filenames but does not delete extra media files already present at the destination.
+- The restore command refuses to run without the explicit `ALLOW_DESTRUCTIVE_RESTORE=true` confirmation, validates the manifest/table allowlist and row counts, and uses a database transaction for row replacement. Restore to a clean database with the same migrations for the most predictable recovery.
+- Database rows are captured using a MySQL consistent snapshot. The filesystem copy is a separate operation, so pause media uploads and catalog writes for the duration of backup to keep database references and media files aligned. Keep backups outside the web root and outside `MEDIA_STORAGE_DIR`.
+- Backups contain sensitive customer, order, and account data. Encrypt them before transfer or off-site storage, restrict access, retain multiple generations, and periodically test restores on an isolated database. Do not commit backups to Git or serve them publicly.
+- A successful backup command is not proof of recoverability: perform and record a test restore before launch, and maintain an independent off-site copy. The CI backup/restore smoke test exercises a disposable test row and verifies that the explicit restore guard works.
+
 ## Important implementation boundary
 
 This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, or payment gateway processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.

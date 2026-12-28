@@ -16,7 +16,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "admin:hash-password": "node server/scripts/hash-admin-password.js"
+    "admin:hash-password": "node server/scripts/hash-admin-password.js",
+    "db:backup": "node server/scripts/backup.js",
+    "db:restore": "node server/scripts/restore.js"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
