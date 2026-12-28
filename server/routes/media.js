@@ -65,7 +65,7 @@ router.get('/media/:id', async (req, res, next) => {
       'Content-Type': 'image/webp',
       'Content-Length': String(data.length),
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': \"default-src 'none'; sandbox\",
+      'Content-Security-Policy': "default-src 'none'; sandbox",
       'Content-Disposition': 'inline',
       'Cache-Control': 'public, max-age=31536000, immutable'
     }).send(data);
