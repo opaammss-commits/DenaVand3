@@ -1,19 +1,20 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
-const adminCrudReadRateLimit = createRateLimiter({
+const adminCrudReadRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-crud-read',
-  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_READ_RATE_LIMITED'
-});
-const adminCrudWriteRateLimit = createRateLimiter({
+}));
+const adminCrudWriteRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-crud-write',
-  rules: [{ id: 'ip', max: 60, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 60, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_WRITE_RATE_LIMITED'
-});
+}));
 const ORDER_STATUSES = new Set(['pending', 'processing', 'shipped', 'delivered', 'cancelled']);
 
 function badRequest(message = 'INVALID_REQUEST') {
