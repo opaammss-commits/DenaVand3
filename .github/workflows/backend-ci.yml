@@ -18,6 +18,7 @@ on:
       - feature/backup-restore
       - feature/security-audit-monitoring
       - feature/dependency-maintenance
+      - feature/vulnerability-assessment
   pull_request:
     branches:
       - main
@@ -34,6 +35,7 @@ on:
       - feature/security-audit-monitoring
       - feature/dependency-maintenance
       - feature/backup-restore
+      - feature/vulnerability-assessment
 
 jobs:
   backend-smoke-test:
