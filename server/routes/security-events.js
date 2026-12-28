@@ -1,14 +1,15 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireAdmin, requireAdminPermission } from '../auth/admin-auth.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
-const securityEventsRateLimit = createRateLimiter({
+const securityEventsRateLimit = rateLimit(createRateLimitOptions({
   name: 'security-events-read',
-  rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_READ_RATE_LIMITED'
-});
+}));
 
 router.get('/security-events', securityEventsRateLimit, requireAdmin, requireAdminPermission('security:read'), async (req, res, next) => {
   try {
