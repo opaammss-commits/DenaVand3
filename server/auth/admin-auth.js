@@ -1,5 +1,6 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
+import { pool } from '../db/pool.js';
 import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_admin' : 'denavand_admin';
@@ -10,8 +11,6 @@ const adminLoginRateLimit = createRateLimiter({
   errorCode: 'LOGIN_RATE_LIMITED'
 });
 
-// Permissions are enforced by the API, never by frontend visibility.
-// The legacy admin identity defaults to owner until a narrower role is configured.
 export const ADMIN_ROLE_PERMISSIONS = Object.freeze({
   owner: Object.freeze(['*']),
   customer_support: Object.freeze(['customers:read', 'customers:write', 'orders:read']),
@@ -22,12 +21,10 @@ export function getAdminRole() {
   const role = (process.env.ADMIN_ROLE || 'owner').trim().toLowerCase();
   return Object.hasOwn(ADMIN_ROLE_PERMISSIONS, role) ? role : null;
 }
-
 export function getAdminPermissions(role) {
   const permissions = ADMIN_ROLE_PERMISSIONS[role];
   return permissions ? [...permissions] : [];
 }
-
 export function hasAdminPermission(role, permission) {
   const permissions = ADMIN_ROLE_PERMISSIONS[role];
   return Boolean(permissions && (permissions.includes('*') || permissions.includes(permission)));
@@ -38,13 +35,11 @@ function secret() {
   if (value.length < 48) throw new Error('ADMIN_SESSION_SECRET must contain at least 48 characters.');
   return value;
 }
-
 function safeEqual(a, b) {
   const left = Buffer.from(String(a));
   const right = Buffer.from(String(b));
   return left.length === right.length && timingSafeEqual(left, right);
 }
-
 function verifyPassword(password) {
   const encoded = process.env.ADMIN_PASSWORD_HASH || '';
   const [salt, expectedHex] = encoded.split(':');
@@ -56,72 +51,81 @@ function verifyPassword(password) {
     return false;
   }
 }
-
-function sign(value) {
-  return createHmac('sha256', secret()).update(value).digest('base64url');
+function hashToken(value) {
+  return createHash('sha256').update(value).digest('hex');
 }
-
-function issueSession(role) {
-  const now = Math.floor(Date.now() / 1000);
-  const payload = {
-    sub: 'admin',
-    role,
-    iat: now,
-    exp: now + SESSION_TTL_SECONDS,
-    csrf: randomBytes(32).toString('base64url')
-  };
-  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  return { token: encoded + '.' + sign(encoded), payload };
-}
-
 function readCookie(req) {
-  const raw = req.headers.cookie || '';
-  const pair = raw.split(';').map((part) => part.trim()).find((part) => part.startsWith(COOKIE_NAME + '='));
-  return pair ? decodeURIComponent(pair.slice(COOKIE_NAME.length + 1)) : '';
+  const pair = (req.headers.cookie || '').split(';').map(part => part.trim())
+    .find(part => part.startsWith(COOKIE_NAME + '='));
+  return pair ? pair.slice(COOKIE_NAME.length + 1) : '';
+}
+function cookieOptions(maxAge) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return `Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
+}
+async function issueSession(role) {
+  const token = randomBytes(32).toString('base64url');
+  const csrf = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
+  await pool.execute(
+    'INSERT INTO admin_sessions (token_hash, role, csrf_token, expires_at) VALUES (?, ?, ?, ?)',
+    [hashToken(token), role, csrf, expiresAt]
+  );
+  return { token, csrf };
 }
 
-export function getAdminSession(req) {
+export async function getAdminSession(req) {
+  const token = readCookie(req);
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
+  const [rows] = await pool.execute(
+    'SELECT id, role, csrf_token, expires_at FROM admin_sessions ' +
+    'WHERE token_hash=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP() LIMIT 1',
+    [hashToken(token)]
+  );
+  if (!rows.length) return null;
+  const row = rows[0];
+  if (!Object.hasOwn(ADMIN_ROLE_PERMISSIONS, row.role)) return null;
+  await pool.execute('UPDATE admin_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?', [row.id]);
+  return {
+    sub: 'admin',
+    role: row.role,
+    csrf: row.csrf_token,
+    exp: Math.floor(new Date(row.expires_at).getTime() / 1000)
+  };
+}
+
+export async function requireAdmin(req, res, next) {
   try {
-    const [encoded, signature] = readCookie(req).split('.');
-    if (!encoded || !signature || !safeEqual(sign(encoded), signature)) return null;
-    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    const now = Math.floor(Date.now() / 1000);
-    if (payload.sub !== 'admin' || !Object.hasOwn(ADMIN_ROLE_PERMISSIONS, payload.role) ||
-        !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp) ||
-        payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat ||
-        payload.exp - payload.iat > SESSION_TTL_SECONDS) return null;
-    return payload;
-  } catch {
-    return null;
+    const session = await getAdminSession(req);
+    if (!session) return res.status(401).json({ error: 'ADMIN_AUTH_REQUIRED' });
+    req.adminSession = session;
+    return next();
+  } catch (error) {
+    return next(error);
   }
 }
-
-export function requireAdmin(req, res, next) {
-  const session = getAdminSession(req);
-  if (!session) return res.status(401).json({ error: 'ADMIN_AUTH_REQUIRED' });
-  req.adminSession = session;
-  next();
-}
-
 export function requireAdminPermission(permission) {
-  return (req, res, next) => {
-    if (!req.adminSession) {
-      const session = getAdminSession(req);
-      if (!session) return res.status(401).json({ error: 'ADMIN_AUTH_REQUIRED' });
-      req.adminSession = session;
+  return async (req, res, next) => {
+    try {
+      if (!req.adminSession) {
+        const session = await getAdminSession(req);
+        if (!session) return res.status(401).json({ error: 'ADMIN_AUTH_REQUIRED' });
+        req.adminSession = session;
+      }
+      if (!hasAdminPermission(req.adminSession.role, permission)) {
+        return res.status(403).json({ error: 'ADMIN_PERMISSION_DENIED' });
+      }
+      return next();
+    } catch (error) {
+      return next(error);
     }
-    if (!hasAdminPermission(req.adminSession.role, permission)) {
-      return res.status(403).json({ error: 'ADMIN_PERMISSION_DENIED' });
-    }
-    return next();
   };
 }
-
 export function requireAdminCsrf(req, res, next) {
   if (!req.adminSession || !safeEqual(req.get('x-csrf-token') || '', req.adminSession.csrf || '')) {
     return res.status(403).json({ error: 'CSRF_VALIDATION_FAILED' });
   }
-  next();
+  return next();
 }
 
 export function createAdminAuthRouter() {
@@ -133,16 +137,18 @@ export function createAdminAuthRouter() {
       authenticated: true,
       role: req.adminSession.role,
       permissions: getAdminPermissions(req.adminSession.role),
-      csrfToken: req.adminSession.csrf
+      csrfToken: req.adminSession.csrfToken || req.adminSession.csrf
     });
   });
 
-  router.post('/login', adminLoginRateLimit, async (req, res) => {
+  router.post('/login', adminLoginRateLimit, async (req, res, next) => {
     const origin = req.get('origin');
     if (origin) {
       try {
         const parsedOrigin = new URL(origin);
-        if (parsedOrigin.origin !== `${req.protocol}://${req.get('host')}`) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+        if (parsedOrigin.origin !== `${req.protocol}://${req.get('host')}`) {
+          return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
+        }
       } catch {
         return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED' });
       }
@@ -152,34 +158,43 @@ export function createAdminAuthRouter() {
         (process.env.ADMIN_SESSION_SECRET || '').length < 48 || !role) {
       return res.status(503).json({ error: 'ADMIN_AUTH_NOT_CONFIGURED' });
     }
-    const ip = getClientIp(req);
 
     const username = typeof req.body?.username === 'string' ? req.body.username : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const usernameOk = username.length > 0 && username.length <= 100 && safeEqual(username, process.env.ADMIN_USERNAME || '');
     const passwordOk = password.length >= 14 && password.length <= 256 && verifyPassword(password);
-    if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD_HASH || !usernameOk || !passwordOk) {
-      return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
-    }
+    if (!usernameOk || !passwordOk) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
 
-    await clearRateLimit('admin-login', 'ip', ip).catch(() => {});
-    const { token, payload } = issueSession(role);
-    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-    res.set('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}${secure}`);
-    res.set('Cache-Control', 'no-store');
-    return res.json({
-      authenticated: true,
-      role: payload.role,
-      permissions: getAdminPermissions(payload.role),
-      csrfToken: payload.csrf
-    });
+    try {
+      const ip = getClientIp(req);
+      await clearRateLimit('admin-login', 'ip', ip).catch(() => {});
+      const session = await issueSession(role);
+      res.set('Set-Cookie', `${COOKIE_NAME}=${session.token}; ${cookieOptions(SESSION_TTL_SECONDS)}`);
+      res.set('Cache-Control', 'no-store');
+      return res.json({
+        authenticated: true,
+        role,
+        permissions: getAdminPermissions(role),
+        csrfToken: session.csrf
+      });
+    } catch (error) {
+      return next(error);
+    }
   });
 
-  router.post('/logout', requireAdmin, requireAdminCsrf, (_req, res) => {
-    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-    res.set('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`);
-    res.set('Cache-Control', 'no-store');
-    res.status(204).end();
+  router.post('/logout', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+    try {
+      const token = readCookie(req);
+      await pool.execute(
+        'UPDATE admin_sessions SET revoked_at=UTC_TIMESTAMP() WHERE token_hash=? AND revoked_at IS NULL',
+        [hashToken(token)]
+      );
+      res.set('Set-Cookie', `${COOKIE_NAME}=; ${cookieOptions(0)}`);
+      res.set('Cache-Control', 'no-store');
+      return res.status(204).end();
+    } catch (error) {
+      return next(error);
+    }
   });
 
   return router;
