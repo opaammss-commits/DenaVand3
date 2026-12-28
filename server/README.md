@@ -36,7 +36,7 @@ Responses use a `{ "data": ... }` envelope except health and error responses.
 2. Generate `ADMIN_SESSION_SECRET` with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
 3. Set `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and `ADMIN_SESSION_SECRET` in the server environment. Never expose these values to Vite or commit them.
 4. If the Node app is behind a trusted reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of trusted proxy hops (commonly `1`); never enable proxy trust without knowing the hosting topology.
-5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS.
+5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS. Admin login is limited to eight attempts per client IP per 15 minutes; successful authentication clears that IP's failed-login bucket.
 
 ### Server-side admin roles and permissions
 
@@ -67,7 +67,21 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 - New orders start as `pending` / `unpaid`; this does not initiate or confirm payment. A configured server shipping cost/free-shipping threshold is used, with defaults of 145,000 / 3,500,000 toman and a 75,000 toman courier surcharge. Admin order transitions are state-checked; cancellation restores reserved stock once.
 - `GET /api/customer/orders` returns only the authenticated customer's orders.
 - A newly registered mobile number is **not** considered verified. SMS OTP delivery/verification is not enabled until a provider is selected and configured; do not treat `phone_verified_at` as verified before that flow is implemented.
-- Customer passwords are stored as salted scrypt hashes. Authentication throttling currently uses an in-process limiter; distributed rate limiting is still required before production and is tracked in the rate-limiting security item.
+- Customer passwords are stored as salted scrypt hashes. Registration and login use persistent MySQL-backed counters shared across app instances: login is limited by both client IP and IP+phone, and registration has IP and IP+phone limits. Successful customer login clears only the matching IP+phone failed-login bucket.
+
+## API rate limiting
+
+Sensitive endpoints use fixed-window counters stored in the MySQL `api_rate_limits` table. Keys are SHA-256 hashed before storage and counters are updated atomically. Limits are shared across application restarts and multiple Node instances using the same database. Expired rows are cleaned up opportunistically. If the rate-limit store is unavailable, protected requests fail closed rather than bypassing the limit.
+
+Current limits:
+- Admin login: 8 attempts per client IP per 15 minutes; successful authentication clears that IP's failed-login bucket.
+- Customer login: 8 attempts per IP+phone and 60 per IP per 15 minutes; successful authentication clears the matching IP+phone failed-login bucket.
+- Customer registration: 8 attempts per IP+phone and 30 per IP per 15 minutes.
+- Customization/bulk requests: 5 per client IP per 10 minutes (preserves the existing allowance).
+- Customer order creation: 30 per customer and 60 per client IP per 10 minutes.
+- Authenticated media uploads: 30 per client IP per hour. Existing per-file size and image-format checks are unchanged.
+
+Rate-limited responses return HTTP 429 with `Retry-After` and rate-limit headers. Configure `TRUST_PROXY_HOPS` only for the exact trusted reverse-proxy topology; otherwise the server uses the direct client connection address. These request limits do not cap product count, image count, or catalog size.
 
 ## Secure media uploads
 
