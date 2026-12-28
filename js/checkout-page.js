@@ -160,19 +160,8 @@ export function initCheckoutPage() {
             </div>
 
             <div style="border-top:1px solid var(--divider-color);padding-top:1.25rem;">
-              <h3 style="font-size:1.05rem;margin-bottom:0.75rem;">روش پرداخت (آماده اتصال به درگاه)</h3>
-              <label class="check-row" style="padding:0.75rem;border:1px solid var(--border-color);border-radius:var(--radius-sm);margin-bottom:0.5rem;">
-                <span class="check-label">
-                  <input type="radio" name="payment" value="gateway-zarinpal" ${formState.payment === 'gateway-zarinpal' ? 'checked' : ''} />
-                  <span>درگاه پرداخت آنلاین بانکی (اتصال در نسخه سرور)</span>
-                </span>
-              </label>
-              <label class="check-row" style="padding:0.75rem;border:1px solid var(--border-color);border-radius:var(--radius-sm);">
-                <span class="check-label">
-                  <input type="radio" name="payment" value="card-transfer" ${formState.payment === 'card-transfer' ? 'checked' : ''} />
-                  <span>کارت‌به‌کارت / هماهنگی مستقیم کارگاه</span>
-                </span>
-              </label>
+              <h3 style="font-size:1.05rem;margin-bottom:0.75rem;">پرداخت</h3>
+              <p class="text-secondary" style="line-height:1.9;">پس از ثبت سفارش، وضعیت آن «در انتظار پرداخت» خواهد بود. درگاه بانکی هنوز متصل نشده و ثبت سفارش به‌معنای پرداخت موفق نیست.</p>
             </div>
           </div>
 
