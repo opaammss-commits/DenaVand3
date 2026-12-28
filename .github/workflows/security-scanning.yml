@@ -33,6 +33,15 @@ jobs:
         uses: github/codeql-action/autobuild@v3
       - name: Analyze
         uses: github/codeql-action/analyze@v3
+        with:
+          output: codeql-results.sarif
+      - name: Upload CodeQL SARIF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif-results
+          path: codeql-results.sarif
+          if-no-files-found: error
+          retention-days: 14
 
   secret-scan:
     name: Gitleaks repository scan
