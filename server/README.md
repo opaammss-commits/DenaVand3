@@ -36,7 +36,7 @@ Responses use a `{ "data": ... }` envelope except health and error responses.
 2. Generate `ADMIN_SESSION_SECRET` with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
 3. Set `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, and `ADMIN_SESSION_SECRET` in the server environment. Never expose these values to Vite or commit them.
 4. If the Node app is behind a trusted reverse proxy, set `TRUST_PROXY_HOPS` to the exact number of trusted proxy hops (commonly `1`); never enable proxy trust without knowing the hosting topology.
-5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute HttpOnly, SameSite=Strict session. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS. Admin login is limited to eight attempts per client IP per 15 minutes; successful authentication clears that IP's failed-login bucket.
+5. Open `/pages/admin.html`. The dashboard requires a server-issued, 30-minute opaque HttpOnly, SameSite=Strict session stored server-side in MySQL. Only a SHA-256 token hash is stored; logout revokes the database session immediately. The production cookie uses the `__Host-` prefix, Secure, Path=/, and no Domain attribute. Admin writes require a CSRF token and are rejected without authentication. Login attempts are rate-limited per client IP. Production responses set HSTS and admin API responses are non-cacheable; the hosting layer must still force HTTPS. Admin login is limited to eight attempts per client IP per 15 minutes; successful authentication clears that IP's failed-login bucket.
 
 ### Server-side admin roles and permissions
 
@@ -61,13 +61,21 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 - `POST /api/customer/register` creates a customer account using an Iranian mobile number and a password (minimum 12 characters).
 - `POST /api/customer/login` authenticates by mobile number and password.
 - `GET /api/customer/session` restores the current customer session; `POST /api/customer/logout` revokes it server-side.
-- Customer sessions use random opaque tokens stored only as SHA-256 hashes in MySQL, HttpOnly/SameSite cookies, CSRF tokens, expiry, and server-side revocation.
+- Customer sessions use random opaque tokens stored only as SHA-256 hashes in MySQL, HttpOnly/SameSite=Strict host-only cookies, CSRF tokens, a seven-day absolute expiry, and server-side revocation. Production cookies are Secure; logout revokes the database session immediately.
 - `POST /api/customer/orders` creates an authenticated customer order. Send an `Idempotency-Key` header and the session CSRF token; the server re-reads active product prices and stock from MySQL, recalculates discounts and shipping, and ignores/rejects client price fields.
 - Order creation is transactional: product rows are locked, stock is reserved atomically, discount usage limits are rechecked under a locked settings row, and item/customer/shipping snapshots are persisted. Repeated submissions with the same customer and idempotency key return the original order.
 - New orders start as `pending` / `unpaid`; this does not initiate or confirm payment. A configured server shipping cost/free-shipping threshold is used, with defaults of 145,000 / 3,500,000 toman and a 75,000 toman courier surcharge. Admin order transitions are state-checked; cancellation restores reserved stock once.
 - `GET /api/customer/orders` returns only the authenticated customer's orders.
 - A newly registered mobile number is **not** considered verified. SMS OTP delivery/verification is not enabled until a provider is selected and configured; do not treat `phone_verified_at` as verified before that flow is implemented.
 - Customer passwords are stored as salted scrypt hashes. Registration and login use persistent MySQL-backed counters shared across app instances: login is limited by both client IP and IP+phone, and registration has IP and IP+phone limits. Successful customer login clears only the matching IP+phone failed-login bucket.
+
+## Session and cookie security
+
+- Admin and customer session cookies are opaque random tokens, HttpOnly, SameSite=Strict, host-only, and scoped to Path=/; production cookies additionally require Secure.
+- Admin session tokens are stored only as SHA-256 hashes in MySQL, expire after 30 minutes, and are revoked server-side on logout. A previously issued stateless admin cookie is not accepted after this migration; administrators must sign in again once the migration is deployed.
+- Customer sessions remain database-backed, use a seven-day absolute expiry, and are revoked server-side on logout. Existing customer sessions are preserved by this migration.
+- Session restoration and logout responses are non-cacheable. Logout requires the session's CSRF token.
+- The production `__Host-` cookie prefix prevents Domain scoping and requires Secure plus Path=/; do not terminate HTTPS after the application without correctly configuring the trusted proxy and HTTPS forwarding.
 
 ## API rate limiting
 
