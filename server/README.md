@@ -52,6 +52,14 @@ Permissions are checked by Express middleware on every protected API request; hi
 
 Admin state is read from and written to MySQL. Products and categories are mirrored to their relational tables; order status updates affect existing database orders. Customer records can be managed through authenticated admin APIs.
 
+## HTTPS and transport security
+
+- Production deployments should set `PUBLIC_ORIGIN` to the canonical public HTTPS origin only (for example, `https://shop.example`; do not include a path). When configured, the application redirects every non-HTTPS request and every non-canonical Host to that fixed origin using HTTP 308. Redirect destinations are never derived from the incoming Host header.
+- If `PUBLIC_ORIGIN` is not configured, the application does not issue redirects; the hosting platform/reverse proxy must force HTTPS and serve a valid TLS certificate. Configure this before public launch.
+- HSTS (`max-age=31536000`) is emitted only when Express determines the request is HTTPS. Behind TLS termination, set `TRUST_PROXY_HOPS` to the exact trusted proxy count so `req.secure` reflects the trusted forwarded protocol. Never trust arbitrary client-supplied forwarding headers.
+- Do not enable `includeSubDomains` or `preload` until every subdomain is confirmed HTTPS-ready. Existing CSP and same-origin API protections remain unchanged; strict script-src enforcement is intentionally not introduced without a frontend compatibility audit.
+- Serve the frontend and API from the same HTTPS origin. Configure TLS certificates and HTTP-to-HTTPS enforcement at the hosting edge as well as the application.
+
 ## Local development
 
 Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forward same-origin browser requests to Express. In PowerShell: `$env:PORT=3210; npm run dev:server` in one terminal, then `npm run dev` in another. Set `API_PROXY_TARGET` if the API runs elsewhere. In production, serve the built frontend and API from the same HTTPS origin.
