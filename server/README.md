@@ -62,6 +62,10 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 - `POST /api/customer/login` authenticates by mobile number and password.
 - `GET /api/customer/session` restores the current customer session; `POST /api/customer/logout` revokes it server-side.
 - Customer sessions use random opaque tokens stored only as SHA-256 hashes in MySQL, HttpOnly/SameSite cookies, CSRF tokens, expiry, and server-side revocation.
+- `POST /api/customer/orders` creates an authenticated customer order. Send an `Idempotency-Key` header and the session CSRF token; the server re-reads active product prices and stock from MySQL, recalculates discounts and shipping, and ignores/rejects client price fields.
+- Order creation is transactional: product rows are locked, stock is reserved atomically, discount usage limits are rechecked under a locked settings row, and item/customer/shipping snapshots are persisted. Repeated submissions with the same customer and idempotency key return the original order.
+- New orders start as `pending` / `unpaid`; this does not initiate or confirm payment. A configured server shipping cost/free-shipping threshold is used, with defaults of 145,000 / 3,500,000 toman and a 75,000 toman courier surcharge. Admin order transitions are state-checked; cancellation restores reserved stock once.
+- `GET /api/customer/orders` returns only the authenticated customer's orders.
 - A newly registered mobile number is **not** considered verified. SMS OTP delivery/verification is not enabled until a provider is selected and configured; do not treat `phone_verified_at` as verified before that flow is implemented.
 - Customer passwords are stored as salted scrypt hashes. Authentication throttling currently uses an in-process limiter; distributed rate limiting is still required before production and is tracked in the rate-limiting security item.
 
@@ -77,4 +81,4 @@ This branch adds protected admin APIs and customer authentication. It does not y
 - Cart, wishlist, comparison, recently viewed items, search history, and applied coupon selection are temporary tab-session state in `sessionStorage` only. Cart prices and product details are revalidated against the current server catalog whenever the cart is read.
 - The only remaining `localStorage` value is the non-sensitive display-theme preference.
 - Customization and bulk-order inquiries are submitted to `POST /api/v1/custom-requests`, validated on the server, rate-limited per client IP, and stored in MySQL.
-- Customer login and order submission remain disabled until their server-side authentication and order/payment APIs are implemented; checkout is a non-persistent preview and does not create local demo orders.
+- Checkout now submits real orders to the authenticated server API and reserves inventory. Payment gateway initiation/callback verification, refunds, and payment-status transitions are not implemented; all new orders remain unpaid until the payment integration is completed.
