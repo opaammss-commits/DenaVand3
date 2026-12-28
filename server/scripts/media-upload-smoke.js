@@ -22,6 +22,10 @@ const cookie = (loginResponse.headers.getSetCookie?.() || []).map(value => value
 assert(loginResponse.ok && cookie && login.csrfToken, 'Admin login failed in media upload smoke test');
 
 const csrfHeaders = { ...origin, Cookie: cookie, 'X-CSRF-Token': login.csrfToken };
+const missingCsrf = await fetch(base + '/api/media', {
+  method: 'POST', headers: { ...origin, Cookie: cookie, 'Content-Type': 'application/octet-stream' }, body: Buffer.from('not-an-image')
+});
+assert(missingCsrf.status === 403, 'Authenticated upload without CSRF token was accepted');
 const wrongType = await fetch(base + '/api/media', {
   method: 'POST', headers: { ...csrfHeaders, 'Content-Type': 'image/png' }, body: Buffer.from('not-an-image')
 });
@@ -53,7 +57,7 @@ assert(served.status === 200 && served.headers.get('content-type') === 'image/we
   servedBytes.subarray(8, 12).toString() === 'WEBP',
   'Stored image was not safely normalized and served as WebP');
 
-const traversal = await fetch(base + '/api/media/../../server/index.js');
+const traversal = await fetch(base + '/api/media/%252e%252e%252fserver%252findex.js');
 assert(traversal.status === 404, 'Media path traversal was not rejected');
 
 const tooLarge = await fetch(base + '/api/media', {
