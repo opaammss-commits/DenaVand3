@@ -14,6 +14,7 @@ on:
       - feature/secure-media-uploads
       - feature/rate-limit-hardening
       - feature/session-hardening
+      - feature/https-security-headers
   pull_request:
     branches:
       - main
@@ -26,6 +27,7 @@ on:
       - feature/secure-media-uploads
       - feature/rate-limit-hardening
       - feature/session-hardening
+      - feature/https-security-headers
 
 jobs:
   backend-smoke-test:
@@ -102,6 +104,8 @@ jobs:
           node --check server/scripts/media-upload-smoke.js
           node --check server/scripts/rate-limit-smoke.js
           node --check server/index.js
+          node --check server/middleware/transport-security.js
+          node --check server/scripts/transport-security-smoke.js
           node --check js/admin.js
           node --check js/admin-api.js
           node --check js/admin-auth-ui.js
@@ -149,6 +153,7 @@ jobs:
           node server/scripts/customer-auth-smoke.js
           node server/scripts/media-upload-smoke.js
           node server/scripts/rate-limit-smoke.js
+          node server/scripts/transport-security-smoke.js
 
           curl --silent --show-error --fail --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state > /tmp/admin-state.json
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); if(!Array.isArray(s.data.denavand_products)||s.data.denavand_products.length===0||!Array.isArray(s.data.denavand_categories)||s.data.denavand_categories.length===0||!Array.isArray(s.data.denavand_custom_requests)||s.data.denavand_custom_requests.length!==1) process.exit(1);"
