@@ -75,6 +75,7 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 - The server accepts JPEG, PNG, and WebP input only, with an 8 MiB upload cap and 40-megapixel decode cap. It decodes and re-encodes images as WebP (maximum 2400×2400), stripping source metadata and rejecting SVG, GIF, malformed files, and non-image payloads.
 - Media files are stored outside the public frontend build in `private-media` (override with `MEDIA_STORAGE_DIR`); only opaque UUID filenames are used. `GET /api/media/:id` serves the normalized WebP with `nosniff` and restrictive CSP headers.
 - Production deployments must provide persistent writable storage for `MEDIA_STORAGE_DIR`, keep it outside the web root, and back it up. Do not mount this directory as a static public folder.
+- Existing Base64 data-image values in previously saved product or trust settings are legacy data and are not migrated automatically; convert/re-upload them before deploying the stricter frontend image allowlist.
 
 ## Important implementation boundary
 
