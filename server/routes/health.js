@@ -9,7 +9,7 @@ const healthRateLimit = createRateLimiter({
   errorCode: 'PUBLIC_READ_RATE_LIMITED'
 });
 
-router.get('/', healthRateLimit, async (_req, res) => {
+router.get('/', ...healthRateLimit, async (_req, res) => {
   try {
     await pool.query('SELECT 1');
     res.json({
