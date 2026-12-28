@@ -17,6 +17,7 @@ on:
       - feature/https-security-headers
       - feature/backup-restore
       - feature/security-audit-monitoring
+      - feature/dependency-maintenance
   pull_request:
     branches:
       - main
@@ -30,6 +31,8 @@ on:
       - feature/rate-limit-hardening
       - feature/session-hardening
       - feature/https-security-headers
+      - feature/security-audit-monitoring
+      - feature/dependency-maintenance
       - feature/backup-restore
 
 jobs:
@@ -83,6 +86,8 @@ jobs:
             `ADMIN_PASSWORD=${password}\nADMIN_PASSWORD_HASH=${salt}:${hash}\nADMIN_SESSION_SECRET=${sessionSecret}\n`);
           NODE
       - run: npm install
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run build
@@ -135,7 +140,7 @@ jobs:
           node server/index.js > /tmp/denavand-api.log 2>&1 &
           API_PID=$!
           SUPPORT_API_PID=''
-          cleanup() { if [ -n "$SUPPORT_API_PID" ]; then kill "$SUPPORT_API_PID" 2>/dev/null || true; fi; kill "$API_PID" 2>/dev/null || true; }
+          cleanup() { grep -E 'api_error|security_audit_write_failed|media_processing_failed' /tmp/denavand-api.log || true; if [ -n "$SUPPORT_API_PID" ]; then kill "$SUPPORT_API_PID" 2>/dev/null || true; fi; kill "$API_PID" 2>/dev/null || true; }
           trap cleanup EXIT
           for attempt in {1..30}; do
             if curl --silent --fail http://127.0.0.1:3210/api/health > /tmp/health.json; then
@@ -165,7 +170,6 @@ jobs:
           node server/scripts/transport-security-smoke.js
           node server/scripts/backup-restore-smoke.js
           node server/scripts/security-audit-smoke.js
-
           curl --silent --show-error --fail --cookie /tmp/admin-cookies http://127.0.0.1:3210/api/admin/state > /tmp/admin-state.json
           node --input-type=module -e "import fs from 'node:fs'; const s=JSON.parse(fs.readFileSync('/tmp/admin-state.json','utf8')); if(!Array.isArray(s.data.denavand_products)||s.data.denavand_products.length===0||!Array.isArray(s.data.denavand_categories)||s.data.denavand_categories.length===0||!Array.isArray(s.data.denavand_custom_requests)||s.data.denavand_custom_requests.length!==1) process.exit(1);"
           BAD_CSRF=$(curl --silent --output /tmp/bad-csrf.json --write-out '%{http_code}' --cookie /tmp/admin-cookies -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:3210' -X PUT --data '{"data":{}}' http://127.0.0.1:3210/api/admin/state)

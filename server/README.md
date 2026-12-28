@@ -126,6 +126,13 @@ Rate-limited responses return HTTP 429 with `Retry-After` and rate-limit headers
 - Audit rows are retained until an operator deletes them. Define a retention period appropriate to applicable privacy/legal requirements; for example, review and archive records older than 180 days before deleting them. Restrict direct database access and include the audit table in encrypted backups.
 - CI verifies successful and failed admin login events, access control on the event feed, route/query minimization, and keyed IP hashing. This is persistent event logging and an owner-readable feed; it does not send external email/SMS alerts or provide a live SIEM integration.
 
+## Dependency maintenance
+
+- Dependabot checks npm packages and GitHub Actions weekly and opens update pull requests. Review each proposed update rather than auto-merging it.
+- Backend CI runs `npm audit --audit-level=high` after installation and fails on high or critical known npm advisories. Review moderate findings as well; use the advisory's fix version and changelog to assess compatibility.
+- The repository currently has no committed `package-lock.json`. CI's `npm install` resolves the declared semver ranges at run time, so dependency resolution is not fully reproducible. Before production release, generate and commit a reviewed lockfile, then change CI and deployment installation to `npm ci`. Do not treat the CI-generated transient lockfile as a release lockfile.
+- Keep Node.js on a supported LTS release and review Dependabot security PRs promptly. Run the full backend integration suite for every dependency update; never merge automated updates without review.
+
 ## Important implementation boundary
 
 This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, or payment gateway processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.

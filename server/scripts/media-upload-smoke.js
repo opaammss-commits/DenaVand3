@@ -38,7 +38,7 @@ const invalidImage = await fetch(base + '/api/media', {
 assert(invalidImage.status === 415, 'SVG or non-raster content was accepted');
 
 const png = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
   'base64'
 );
 const uploaded = await fetch(base + '/api/media', {
@@ -46,7 +46,7 @@ const uploaded = await fetch(base + '/api/media', {
 });
 const payload = await uploaded.json().catch(() => ({}));
 assert(uploaded.status === 201 && /^\/api\/media\/[0-9a-f-]{36}$/i.test(payload.data?.url || ''),
-  'Valid raster image upload did not return an opaque media URL');
+  `Valid raster image upload did not return an opaque media URL (HTTP ${uploaded.status}; ${JSON.stringify(payload)})`);
 
 const served = await fetch(base + payload.data.url);
 const servedBytes = Buffer.from(await served.arrayBuffer());

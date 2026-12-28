@@ -60,6 +60,8 @@ router.post('/media', requireAdmin, requireAdminPermission('catalog:write'), req
         'Content-Type': 'application/json'
       }).json({ data: { url: `/api/media/${id}` } });
     } catch (error) {
+      const safeMessage = typeof error?.message === 'string' ? error.message.replace(/[\\r\\n\\t]/g, ' ').slice(0, 180) : null;
+      process.stderr.write(JSON.stringify({ event: 'media_processing_failed', errorType: error?.name || 'Error', message: safeMessage }) + String.fromCharCode(10));
       if (error?.name === 'Error' && /unsupported image format|input buffer contains|corrupt|invalid/i.test(error.message || '')) {
         return res.status(415).json({ error: 'INVALID_IMAGE_CONTENT' });
       }
