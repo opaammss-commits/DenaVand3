@@ -37,7 +37,10 @@ router.post('/media', requireAdmin, requireAdminPermission('catalog:write'), req
   },
   async (req, res, next) => {
     const input = req.body;
-    if (!Buffer.isBuffer(input) || input.length < 12 || input.length > MAX_UPLOAD_BYTES) {
+    if (!Buffer.isBuffer(input)) {
+      return res.status(400).json({ error: 'INVALID_IMAGE' });
+    }
+    if (input.length < 12 || input.length > MAX_UPLOAD_BYTES) {
       return res.status(400).json({ error: 'INVALID_IMAGE' });
     }
     try {
