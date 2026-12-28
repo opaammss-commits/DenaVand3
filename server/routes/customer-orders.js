@@ -162,7 +162,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
       items, products, couponCodes, customer, orders: customerOrders,
       campaigns, settings: discountSettings, usageLog
     });
-    if (evaluation.lines.length !== items.length || evaluation.lines.some(line => !line.product || line.unitPrice <= 0)) {
+    if (evaluation.lines.length !== items.length || evaluation.lines.some(line => !line.product || !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0)) {
       throw fail(409, 'PRODUCT_PRICE_UNAVAILABLE');
     }
     const subtotal = money(evaluation.rawSubtotal, -1);
@@ -191,7 +191,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     };
     const shippingSnapshot = { ...shipping, method: shippingMethod };
     const [inserted] = await connection.execute(
-      'INSERT INTO orders (order_number, customer_id, status, payment_status, subtotal, discount_total, shipping_total, grand_total, customer_snapshot, shipping_snapshot, idempotency_key, notes, placed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())',
+      'INSERT INTO orders (order_number, customer_id, status, payment_status, subtotal, discount_total, shipping_total, grand_total, customer_snapshot, shipping_snapshot, idempotency_key, notes, placed_at, stock_reserved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
       [orderNumber, req.customerSession.customerId, 'pending', 'unpaid', subtotal, discountTotal, shippingTotal, grandTotal,
         JSON.stringify(customerSnapshot), JSON.stringify(shippingSnapshot), idempotencyHash, notes]
     );
@@ -200,7 +200,8 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
       const product = productMap.get(item.id);
       const unitPrice = product.sizePrices && Number.isSafeInteger(Number(product.sizePrices[item.size])) && Number(product.sizePrices[item.size]) > 0
         ? Number(product.sizePrices[item.size]) : Number(product.price);
-      const line = evaluation.lines.find(entry => entry.id === item.id && entry.qty === item.qty);
+      const variantKey = [item.id, item.color || '', item.size || '', item.customText || ''].join('|');
+      const line = evaluation.lines.find(entry => entry.variantKey === variantKey);
       const lineDiscount = line ? Number(line.lineDiscount || 0) : 0;
       const lineTotal = Math.max(0, unitPrice * item.qty - lineDiscount);
       await connection.execute(
