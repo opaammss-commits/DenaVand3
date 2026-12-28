@@ -1,9 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { pool } from '../db/pool.js';
 
-function classify(req, status) {
+function classify(req, status, route) {
   const method = req.method;
-  const route = req.path;
   if (method === 'POST' && route === '/api/admin/login') {
     return { type: status === 200 ? 'admin.login' : (status === 429 ? 'security.rate_limited' : 'admin.login'), routeKey: 'admin.login', actorType: 'admin' };
   }
@@ -56,10 +55,11 @@ function hashIp(req) {
 
 export function securityAuditMiddleware(req, res, next) {
   req.securityRequestId = randomUUID();
+  req.securityRoutePath = req.path;
   res.setHeader('X-Request-Id', req.securityRequestId);
 
   res.once('finish', () => {
-    const event = classify(req, res.statusCode);
+    const event = classify(req, res.statusCode, req.securityRoutePath);
     if (!event) return;
     const outcome = res.statusCode >= 200 && res.statusCode < 400 ? 'success' : 'failure';
     const actorId = event.actorType === 'admin'
