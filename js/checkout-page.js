@@ -374,6 +374,7 @@ export function initCheckoutPage() {
           INVALID_SHIPPING_ADDRESS: 'اطلاعات نشانی ارسال معتبر نیست.',
           INVALID_POSTAL_CODE: 'کد پستی باید ۱۰ رقم باشد.',
           DISCOUNT_NO_LONGER_AVAILABLE: 'شرایط کد تخفیف تغییر کرده است؛ سبد خرید را بررسی کنید.',
+          COUPON_NOT_APPLICABLE: 'کد تخفیف دیگر معتبر یا قابل استفاده نیست؛ آن را حذف کنید و دوباره سفارش دهید.',
           SESSION_UNAVAILABLE: 'نشست کاربری معتبر نیست؛ دوباره وارد حساب شوید.'
         };
         if (result) result.innerHTML = '<div class="notice-bar notice-bar--warn" role="alert">' +
