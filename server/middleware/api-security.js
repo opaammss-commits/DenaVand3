@@ -31,10 +31,11 @@ export function apiSecurityMiddleware(req, res, next) {
 
     const hasBody = Number(req.get('content-length') || 0) > 0 || Boolean(req.get('transfer-encoding'));
     const contentType = (req.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
-    if (hasBody && contentType !== 'application/json') {
+    const isBinaryMediaUpload = req.method === 'POST' && req.path === '/media' && contentType === 'application/octet-stream';
+    if (hasBody && contentType !== 'application/json' && !isBinaryMediaUpload) {
       return res.status(415).json({ error: 'JSON_CONTENT_TYPE_REQUIRED' });
     }
-    if (contentType && contentType !== 'application/json') {
+    if (contentType && contentType !== 'application/json' && !isBinaryMediaUpload) {
       return res.status(415).json({ error: 'JSON_CONTENT_TYPE_REQUIRED' });
     }
   }
