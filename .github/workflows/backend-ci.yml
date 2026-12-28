@@ -20,6 +20,7 @@ on:
       - feature/customer-auth-security
       - feature/server-side-access-control
       - feature/api-input-security
+      - feature/server-order-validation
 
 jobs:
   backend-smoke-test:
