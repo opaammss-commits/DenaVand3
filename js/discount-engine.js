@@ -113,12 +113,22 @@ export function generateCouponCode({ prefix = 'DNV', length = 8 } = {}) {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const cleanPrefix = normalizeCode(prefix).slice(0, 10);
   const safeLen = Math.max(4, Math.min(16, Number(length) || 8));
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+    throw new Error('A cryptographically secure random number generator is required.');
+  }
+
   let body = '';
-  const randomBytes = typeof crypto !== 'undefined' && crypto.getRandomValues
-    ? crypto.getRandomValues(new Uint32Array(safeLen))
-    : Array.from({ length: safeLen }, () => Math.floor(Math.random() * 0xffffffff));
-  for (let i = 0; i < safeLen; i++) {
-    body += alphabet[randomBytes[i] % alphabet.length];
+  const range = 0x100000000;
+  const unbiasedLimit = Math.floor(range / alphabet.length) * alphabet.length;
+  while (body.length < safeLen) {
+    const batchSize = Math.max(16, (safeLen - body.length) * 2);
+    const values = cryptoApi.getRandomValues(new Uint32Array(batchSize));
+    for (const value of values) {
+      if (value >= unbiasedLimit) continue;
+      body += alphabet[value % alphabet.length];
+      if (body.length === safeLen) break;
+    }
   }
   return cleanPrefix ? `${cleanPrefix}-${body}` : body;
 }
