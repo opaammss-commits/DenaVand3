@@ -18,7 +18,7 @@ if (relativeToWebRoot === '' || (relativeToWebRoot !== '..' && !relativeToWebRoo
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const mediaUploadRateLimit = createRateLimiter({
   name: 'media-upload',
-  rules: [{ id: 'ip', max: 30, windowMs: 60 * 60 * 1000, key: getClientIp }],
+  rules: [{ id: 'ip', max: 120, windowMs: 60 * 60 * 1000, key: getClientIp }],
   errorCode: 'MEDIA_RATE_LIMITED'
 });
 const MAX_PIXELS = 40_000_000;
