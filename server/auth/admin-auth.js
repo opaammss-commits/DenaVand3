@@ -46,6 +46,7 @@ function safeEqual(a, b) {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 function verifyPassword(password) {
+  if (typeof password !== 'string' || password.length < 14 || password.length > 256) return false;
   const encoded = process.env.ADMIN_PASSWORD_HASH || '';
   const [salt, expectedHex] = encoded.split(':');
   if (!salt || !/^[a-f0-9]{128}$/i.test(expectedHex || '')) return false;
@@ -167,8 +168,9 @@ export function createAdminAuthRouter() {
     const username = typeof req.body?.username === 'string' ? req.body.username : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const usernameOk = username.length > 0 && username.length <= 100 && safeEqual(username, process.env.ADMIN_USERNAME || '');
-    const passwordOk = password.length >= 14 && password.length <= 256 && verifyPassword(password);
-    if (!usernameOk || !passwordOk) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    // Always perform the bounded password verification independently of the username check.
+    const passwordOk = verifyPassword(password);
+    if (!(usernameOk && passwordOk)) return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
 
     try {
       const ip = getClientIp(req);
