@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import express from 'express';
 import { createTransportSecurityMiddleware, parsePublicOrigin } from '../middleware/transport-security.js';
 
@@ -15,24 +15,35 @@ app.use(createTransportSecurityMiddleware({ production: true, publicOrigin: 'htt
 app.get('/probe', (_req, res) => res.status(200).send('ok'));
 const server = createServer(app);
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+function sendRequest(port, path, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: '127.0.0.1', port, path, headers }, res => {
+      res.resume();
+      resolve(res);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 try {
   const address = server.address();
-  const base = `http://127.0.0.1:${address.port}`;
-  const httpResponse = await fetch(`${base}/probe?x=1`, { headers: { Host: 'attacker.example' }, redirect: 'manual' });
-  assert.equal(httpResponse.status, 308);
-  assert.equal(httpResponse.headers.get('location'), 'https://shop.example/probe?x=1');
+  const httpResponse = await sendRequest(address.port, '/probe?x=1', { Host: 'attacker.example' });
+  assert.equal(httpResponse.statusCode, 308);
+  assert.equal(httpResponse.headers.location, 'https://shop.example/probe?x=1');
 
-  const proxyHttp = await fetch(`${base}/probe`, {
-    headers: { Host: 'shop.example', 'X-Forwarded-Proto': 'http' }, redirect: 'manual'
+  const proxyHttp = await sendRequest(address.port, '/probe', {
+    Host: 'shop.example', 'X-Forwarded-Proto': 'http'
   });
-  assert.equal(proxyHttp.status, 308);
-  assert.equal(proxyHttp.headers.get('location'), 'https://shop.example/probe');
+  assert.equal(proxyHttp.statusCode, 308);
+  assert.equal(proxyHttp.headers.location, 'https://shop.example/probe');
 
-  const proxyHttps = await fetch(`${base}/probe`, {
-    headers: { Host: 'shop.example', 'X-Forwarded-Proto': 'https' }
+  const proxyHttps = await sendRequest(address.port, '/probe', {
+    Host: 'shop.example', 'X-Forwarded-Proto': 'https'
   });
-  assert.equal(proxyHttps.status, 200);
-  assert.equal(proxyHttps.headers.get('strict-transport-security'), 'max-age=31536000');
+  assert.equal(proxyHttps.statusCode, 200);
+  assert.equal(proxyHttps.headers['strict-transport-security'], 'max-age=31536000');
 } finally {
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
