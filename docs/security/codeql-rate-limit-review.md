@@ -2,7 +2,7 @@
 
 ## Scope and result
 
-The CodeQL run at assessment commit `c34568dd297b28d5c53cd937e99e1dcfab58adf5` reported 51 instances of `js/missing-rate-limiting`. The SARIF contains no other rule IDs.
+The CodeQL run at assessment commit `7d35c2602aa50c067c152e4e52f90f33f8707575` reported 51 instances of `js/missing-rate-limiting`. The SARIF contains no other rule IDs. A subsequent run on the same HEAD (Security scanning run `52381855506`) completed successfully; successful execution does not mean the 51 findings were cleared.
 
 This is a manual review record, not a suppression or a claim that CodeQL has been taught to recognize the custom middleware. The alerts must remain visible until the analyzer can verify the middleware or the rule is independently re-evaluated.
 
@@ -36,7 +36,7 @@ The Backend foundation CI workflow runs these relevant smoke tests against a dis
 - `server/scripts/customer-auth-smoke.js`, `server/scripts/admin-crud-smoke.js`, and `server/scripts/access-control-smoke.js`: exercise authentication, CRUD and role-based access.
 - The workflow also runs API/MySQL integration, security-header, backup/restore and audit smoke tests.
 
-These tests are executed in the `Verify API and MySQL integration` step of `.github/workflows/backend-ci.yml`. A passing CI run is required after every change.
+These tests are executed in the `Verify API and MySQL integration` step of `.github/workflows/backend-ci.yml`. A passing CI run is required after every change. On HEAD `7d35c2602aa50c067c152e4e52f90f33f8707575`, Backend foundation CI run `52381855541` completed successfully, including all smoke scripts listed above. Security scanning run `52381855506` also completed successfully (CodeQL and Gitleaks jobs).
 
 ## Release gate
 
