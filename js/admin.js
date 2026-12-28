@@ -5,7 +5,7 @@
 
 import { Store } from './storage.js';
 import { startAdminAuth } from './admin-auth-ui.js';
-import { logoutAdmin, getAdminResource, createAdminResource, updateAdminResource } from './admin-api.js';
+import { logoutAdmin, getAdminResource, createAdminResource, updateAdminResource, uploadAdminImage } from './admin-api.js';
 import { initTheme, setThemeMode, getThemeMode, applyCustomizeBtnTokens } from './theme-manager.js';
 import { ICONS } from './icons.js';
 import { THEME_LABELS } from '../data/theme-defaults.js';
@@ -258,29 +258,8 @@ function renderOverview(el) {
     </div>`;
 }
 
-function compressImageFile(file, maxWidth = 960, quality = 0.82) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('خواندن فایل ناموفق بود.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('فرمت تصویر معتبر نیست.'));
-      img.onload = () => {
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        resolve(dataUrl);
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
+async function compressImageFile(file) {
+  return uploadAdminImage(file);
 }
 
 const DEFAULT_COLOR_SWATCHES = ['#5a3d2b', '#9b7b56', '#232427', '#c6a46c', '#6c5a49', '#3a342e'];
@@ -703,10 +682,12 @@ function renderProductEditor(el, prod = null) {
       return;
     }
 
-    grid.innerHTML = galleryItems.map((item, idx) => `
+    grid.innerHTML = galleryItems.map((item, idx) => {
+      const safeSrc = sanitizeSafeImgSrc(item.src);
+      return `
       <div class="upload-preview-card ${idx === 0 ? 'is-cover' : ''}">
         ${idx === 0 ? `<span class="upload-cover-tag">تصویر اصلی</span>` : ''}
-        <img src="${escapeHTML(item.src)}" alt="${escapeHTML(item.alt || 'تصویر محصول')}" class="upload-preview-img" referrerpolicy="no-referrer" />
+        ${safeSrc ? `<img src="${escapeHTML(safeSrc)}" alt="${escapeHTML(item.alt || 'تصویر محصول')}" class="upload-preview-img" referrerpolicy="no-referrer" />` : '<span class="text-muted">تصویر نامعتبر است؛ دوباره بارگذاری کنید.</span>'}
         <input type="text" class="pe-img-alt-input" data-img-alt="${idx}" value="${escapeHTML(item.alt || '')}" placeholder="متن جایگزین (ALT)..." aria-label="متن جایگزین تصویر ${toPersianDigits(idx + 1)}" />
         <div class="upload-preview-bar">
           ${idx > 0
@@ -714,7 +695,8 @@ function renderProductEditor(el, prod = null) {
             : `<span class="text-muted" style="font-size:0.66rem;">کاور</span>`}
           <button type="button" class="text-error" data-rem-img="${idx}" style="font-size:0.68rem;">حذف</button>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     grid.querySelectorAll('[data-img-alt]').forEach((inp) =>
       inp.addEventListener('input', () => {

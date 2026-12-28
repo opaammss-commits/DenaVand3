@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Uploaded production media must never be committed
+private-media/

@@ -292,11 +292,12 @@ export function sanitizeSafeHref(raw) {
 
 export function sanitizeSafeImgSrc(raw) {
   const val = String(raw || '').trim();
-  if (!val) return '';
-  if (/^https?:\/\//i.test(val) || val.startsWith('/') || /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(val)) {
-    return val;
-  }
-  return '';
+  if (!val || /[\u0000-\u001f\u007f]/.test(val)) return '';
+  if (/^https:\/\//i.test(val)) return val;
+  const localPath = val.split(/[?#]/, 1)[0];
+  const safeLocalPath = val.startsWith('/') && !val.startsWith('//') &&
+    !val.includes('\\') && !localPath.split('/').some(segment => segment === '.' || segment === '..');
+  return safeLocalPath ? val : '';
 }
 
 export function renderTrustModalHTML(cfg, icons) {

@@ -92,6 +92,14 @@ assert(deniedOrderWrite.response.status === 403 &&
   deniedOrderWrite.payload.error === 'ADMIN_PERMISSION_DENIED',
   'Customer support was able to change order status');
 
+const deniedMediaUpload = await fetch(base + '/api/media', {
+  method: 'POST',
+  headers: { Origin: base, Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/octet-stream' },
+  body: Buffer.from('not-an-image')
+});
+assert(deniedMediaUpload.status === 403,
+  'Customer support was allowed to upload media without the owner catalog permission');
+
 const deniedStateRead = await request('/api/admin/state', { cookie });
 assert(deniedStateRead.response.status === 403, 'Customer support accessed the full admin state');
 
@@ -103,4 +111,4 @@ const deniedStateWrite = await request('/api/admin/state', {
 });
 assert(deniedStateWrite.response.status === 403, 'Customer support changed owner-only admin state');
 
-console.log('Access control smoke test passed: anonymous denial, role claims, allowed customer access, denied order/state permissions.');
+console.log('Access control smoke test passed: anonymous denial, role claims, allowed customer access, denied order/media/state permissions.');

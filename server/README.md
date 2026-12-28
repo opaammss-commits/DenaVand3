@@ -69,9 +69,17 @@ Run the API on port 3210 and Vite on port 3000 so the Vite `/api` proxy can forw
 - A newly registered mobile number is **not** considered verified. SMS OTP delivery/verification is not enabled until a provider is selected and configured; do not treat `phone_verified_at` as verified before that flow is implemented.
 - Customer passwords are stored as salted scrypt hashes. Authentication throttling currently uses an in-process limiter; distributed rate limiting is still required before production and is tracked in the rate-limiting security item.
 
+## Secure media uploads
+
+- Admin product-gallery and trust-badge image uploads use `POST /api/media` with an authenticated admin session, CSRF token, and `application/octet-stream` body.
+- The server accepts JPEG, PNG, and WebP input only, with an 8 MiB upload cap and 40-megapixel decode cap. It decodes and re-encodes images as WebP (maximum 2400×2400), stripping source metadata and rejecting SVG, GIF, malformed files, and non-image payloads.
+- Media files are stored outside the public frontend build in `private-media` (override with `MEDIA_STORAGE_DIR`); only opaque UUID filenames are used. `GET /api/media/:id` serves the normalized WebP with `nosniff` and restrictive CSP headers.
+- Production deployments must provide persistent writable storage for `MEDIA_STORAGE_DIR`, keep it outside the web root, and back it up. Do not mount this directory as a static public folder.
+- Existing Base64 data-image values in previously saved product or trust settings are legacy data and are not migrated automatically; convert/re-upload them before deploying the stricter frontend image allowlist.
+
 ## Important implementation boundary
 
-This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, file storage for uploaded media, or order creation/payment processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
+This branch adds protected admin APIs and customer authentication. It does not yet implement SMS OTP delivery/verification, full normalized CRUD for every resource, or payment gateway processing. Those remain separate checklist tasks. Never expose `.env` or commit real credentials.
 
 
 ## Storefront data boundary
