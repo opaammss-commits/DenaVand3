@@ -172,7 +172,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     const discountSettings = state.denavand_discount_settings && typeof state.denavand_discount_settings === 'object'
       ? state.denavand_discount_settings : {};
     const [priorOrders] = await connection.execute(
-      'SELECT order_number AS id, customer_snapshot, status FROM orders WHERE customer_id=? AND status<>? LIMIT 1000',
+      'SELECT order_number AS id, customer_snapshot, status FROM orders WHERE customer_id=? AND status<>? LIMIT 1000 FOR UPDATE',
       [req.customerSession.customerId, 'cancelled']
     );
     const customer = req.customerSession.customer;
