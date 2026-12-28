@@ -1,3 +1,4 @@
+import { rateLimit } from 'express-rate-limit';
 import express, { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -16,16 +17,16 @@ if (relativeToWebRoot === '' || (relativeToWebRoot !== '..' && !relativeToWebRoo
   throw new Error('MEDIA_STORAGE_DIR must be outside the public web root.');
 }
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
-const mediaUploadRateLimit = createRateLimiter({
+const mediaUploadRateLimit = rateLimit(createRateLimitOptions({
   name: 'media-upload',
-  rules: [{ id: 'ip', max: 120, windowMs: 60 * 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 120, windowMs: 60 * 60 * 1000, key: getClientIp },
   errorCode: 'MEDIA_RATE_LIMITED'
-});
-const mediaReadRateLimit = createRateLimiter({
+}));
+const mediaReadRateLimit = rateLimit(createRateLimitOptions({
   name: 'media-read',
-  rules: [{ id: 'ip', max: 300, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 300, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'MEDIA_READ_RATE_LIMITED'
-});
+}));
 const MAX_PIXELS = 40_000_000;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
