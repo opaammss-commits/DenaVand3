@@ -46,7 +46,7 @@ function normalizePhone(value) {
   return /^09\d{9}$/.test(phone) ? phone : '';
 }
 
-router.get('/storefront', ...publicStorefrontReadRateLimit, async (_req, res, next) => {
+router.get('/storefront', publicStorefrontReadRateLimit, async (_req, res, next) => {
   try {
     const [[products], [categories], [journal], [settingsRows]] = await Promise.all([
       pool.execute('SELECT payload FROM products WHERE is_active = 1 ORDER BY created_at DESC LIMIT 5000'),
@@ -80,7 +80,7 @@ router.get('/storefront', ...publicStorefrontReadRateLimit, async (_req, res, ne
   }
 });
 
-router.post('/custom-requests', ...customRequestRateLimit, async (req, res, next) => {
+router.post('/custom-requests', customRequestRateLimit, async (req, res, next) => {
   const origin = req.get('origin');
   const expectedOrigin = req.protocol + '://' + req.get('host');
   if (origin && origin !== expectedOrigin) return res.status(403).json({ error: 'INVALID_ORIGIN' });
