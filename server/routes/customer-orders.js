@@ -44,6 +44,7 @@ function normalizePhone(value) {
 }
 function parseItems(raw) {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_ITEMS) throw fail(400, 'INVALID_ORDER_ITEMS');
+  const seenVariants = new Set();
   return raw.map((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw fail(400, 'INVALID_ORDER_ITEMS');
     const allowed = new Set(['id', 'qty', 'size', 'color', 'customText']);
@@ -54,6 +55,9 @@ function parseItems(raw) {
     const size = item.size == null ? '' : cleanText(item.size, 80);
     const color = item.color == null ? '' : cleanText(item.color, 80);
     const customText = item.customText == null ? '' : cleanText(item.customText, 120);
+    const variantKey = [id, color, size, customText].join('|');
+    if (seenVariants.has(variantKey)) throw fail(400, 'DUPLICATE_ORDER_ITEM');
+    seenVariants.add(variantKey);
     return { id, qty, size, color, customText };
   });
 }
@@ -156,7 +160,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     const customer = req.customerSession.customer;
     const customerOrders = priorOrders.map(order => {
       const snapshot = parseJson(order.customer_snapshot, {});
-      return { ...snapshot, customerId: String(req.customerSession.customerId), status: order.status, id: order.id };
+      return { ...snapshot, customerId: String(req.customerSession.customerId), status: order.status, statusKey: order.status === 'cancelled' ? 'error' : '', id: order.id };
     });
     const evaluation = evaluateCartDiscounts({
       items, products, couponCodes, customer, orders: customerOrders,
