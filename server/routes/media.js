@@ -80,9 +80,15 @@ router.post('/media', mediaUploadRateLimit, requireAdmin, requireAdminPermission
 );
 
 router.get('/media/:id', mediaReadRateLimit, async (req, res, next) => {
-  if (!ID_PATTERN.test(req.params.id)) return res.status(404).end();
+  const mediaId = path.basename(req.params.id);
+  if (mediaId !== req.params.id || !ID_PATTERN.test(mediaId)) return res.status(404).end();
   try {
-    const filePath = path.join(mediaDir, `${req.params.id}.webp`);
+    const filePath = path.resolve(mediaDir, `${mediaId}.webp`);
+    const relativeToMediaDir = path.relative(mediaDir, filePath);
+    if (relativeToMediaDir === '' || relativeToMediaDir === '..' ||
+        relativeToMediaDir.startsWith(`..${path.sep}`) || path.isAbsolute(relativeToMediaDir)) {
+      return res.status(404).end();
+    }
     const data = await readFile(filePath);
     return res.status(200).set({
       'Content-Type': 'image/webp',
