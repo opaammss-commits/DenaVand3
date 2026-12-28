@@ -109,6 +109,12 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
+    const [lockedCustomers] = await connection.execute(
+      'SELECT id FROM customers WHERE id=? AND is_active=1 FOR UPDATE',
+      [req.customerSession.customerId]
+    );
+    if (!lockedCustomers.length) throw fail(401, 'CUSTOMER_AUTH_REQUIRED');
+
     const [existing] = await connection.execute(
       'SELECT order_number, status, payment_status, subtotal, discount_total, shipping_total, grand_total FROM orders WHERE customer_id=? AND idempotency_key=? LIMIT 1',
       [req.customerSession.customerId, idempotencyHash]
@@ -124,6 +130,18 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
         }
       });
     }
+
+    const [priorOrders] = await connection.execute(
+      'SELECT order_number AS id, status FROM orders WHERE customer_id=? AND status<>? FOR UPDATE',
+      [req.customerSession.customerId, 'cancelled']
+    );
+    const customer = req.customerSession.customer;
+    const customerOrders = priorOrders.map(order => ({
+      customerId: String(req.customerSession.customerId),
+      status: order.status,
+      statusKey: order.status === 'cancelled' ? 'error' : '',
+      id: order.id
+    }));
 
     const productIds = [...new Set(items.map(item => item.id))].sort();
     const placeholders = productIds.map(() => '?').join(',');
@@ -175,17 +193,6 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     const usageLog = Array.isArray(state.denavand_discount_usage_log) ? state.denavand_discount_usage_log : [];
     const discountSettings = state.denavand_discount_settings && typeof state.denavand_discount_settings === 'object'
       ? state.denavand_discount_settings : {};
-    const [priorOrders] = await connection.execute(
-      'SELECT order_number AS id, status FROM orders WHERE customer_id=? AND status<>? FOR UPDATE',
-      [req.customerSession.customerId, 'cancelled']
-    );
-    const customer = req.customerSession.customer;
-    const customerOrders = priorOrders.map(order => ({
-      customerId: String(req.customerSession.customerId),
-      status: order.status,
-      statusKey: order.status === 'cancelled' ? 'error' : '',
-      id: order.id
-    }));
     const evaluation = evaluateCartDiscounts({
       items, products, couponCodes, customer, orders: customerOrders,
       campaigns, settings: discountSettings, usageLog
