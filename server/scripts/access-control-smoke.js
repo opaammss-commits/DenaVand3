@@ -100,6 +100,9 @@ const deniedMediaUpload = await fetch(base + '/api/media', {
 assert(deniedMediaUpload.status === 403,
   'Customer support was allowed to upload media without the owner catalog permission');
 
+const deniedAuditRead = await request('/api/admin/security-events', { cookie });
+assert(deniedAuditRead.response.status === 403, 'Customer support accessed owner-only security audit events');
+
 const deniedStateRead = await request('/api/admin/state', { cookie });
 assert(deniedStateRead.response.status === 403, 'Customer support accessed the full admin state');
 
