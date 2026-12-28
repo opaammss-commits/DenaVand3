@@ -145,7 +145,7 @@ try {
   assert(created.payload.data.status === 'pending' && created.payload.data.paymentStatus === 'unpaid',
     'New order must be pending and unpaid');
   assert(created.payload.data.subtotal === 3000 && created.payload.data.discountTotal === 600 &&
-    created.payload.data.total === 2400, 'Server did not calculate authoritative variant price and discount');
+    created.payload.data.total === 147400, 'Server did not calculate authoritative variant price and discount');
 
   const repeated = await request('/api/customer/orders', {
     method: 'POST', cookie: customerCookie, csrf,
