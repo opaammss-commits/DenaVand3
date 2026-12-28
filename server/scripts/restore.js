@@ -81,8 +81,8 @@ try {
           // MySQL DATETIME columns are serialized as ISO-8601 strings in JSON snapshots.
           // Convert UTC ISO timestamps back to MySQL's DATETIME literal format.
           if (typeof value === 'string' &&
-              /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(value)) {
-            return value.replace('T', ' ').replace(/\\.\\d{1,3}Z$/, '').replace(/Z$/, '');
+              /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) {
+            return value.replace('T', ' ').replace(/\.\d{1,3}Z$/, '').replace(/Z$/, '');
           }
           return value;
         });
