@@ -1,29 +1,32 @@
+import { rateLimit } from 'express-rate-limit';
 import { randomBytes, createHash } from 'node:crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireCustomer, requireCustomerCsrf } from '../auth/customer-auth.js';
 import { evaluateCartDiscounts, recordDiscountRedemptions, normalizeCode } from '../../js/discount-engine.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 100;
 const MAX_MONEY = 9000000000000;
-const customerOrderAuthRateLimit = createRateLimiter({
+const customerOrderAuthRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-order-auth',
-  rules: [{ id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
   errorCode: 'ORDER_RATE_LIMITED'
-});
-const [customerOrderIpRateLimit, customerOrderCustomerRateLimit] = createRateLimiter({
+}));
+const customerOrderIpRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-order-create',
-  rules: [
-    { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
-    { id: 'customer', max: 30, windowMs: 10 * 60 * 1000,
-      key: req => String(req.customerSession?.customerId || '') }
-  ],
+  rule: { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
   errorCode: 'ORDER_RATE_LIMITED'
-});
+}));
+const customerOrderCustomerRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-order-create',
+  rule: { id: 'customer', max: 30, windowMs: 10 * 60 * 1000,
+    key: req => String(req.customerSession?.customerId || '') },
+  errorCode: 'ORDER_RATE_LIMITED'
+}));
 
 function fail(status, code) {
   return Object.assign(new Error(code), { status, publicCode: code });
