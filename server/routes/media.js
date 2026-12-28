@@ -36,15 +36,16 @@ router.post('/media', requireAdmin, requireAdminPermission('catalog:write'), req
     express.raw({ type: 'application/octet-stream', limit: MAX_UPLOAD_BYTES })(req, res, next);
   },
   async (req, res, next) => {
-    const input = req.body;
-    if (!Buffer.isBuffer(input)) {
+    const requestBody = req.body;
+    if (!Buffer.isBuffer(requestBody)) {
       return res.status(400).json({ error: 'INVALID_IMAGE' });
     }
-    if (input.length < 12 || input.length > MAX_UPLOAD_BYTES) {
+    const imageBuffer = Buffer.from(requestBody);
+    if (imageBuffer.byteLength < 12 || imageBuffer.byteLength > MAX_UPLOAD_BYTES) {
       return res.status(400).json({ error: 'INVALID_IMAGE' });
     }
     try {
-      const image = sharp(input, { failOn: 'error', limitInputPixels: MAX_PIXELS, animated: false });
+      const image = sharp(imageBuffer, { failOn: 'error', limitInputPixels: MAX_PIXELS, animated: false });
       const metadata = await image.metadata();
       if (!['jpeg', 'png', 'webp'].includes(metadata.format || '') ||
           !Number.isInteger(metadata.width) || !Number.isInteger(metadata.height) ||
