@@ -1,13 +1,14 @@
+import { rateLimit } from 'express-rate-limit';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
-const publicCatalogRateLimit = createRateLimiter({
+const publicCatalogRateLimit = rateLimit(createRateLimitOptions({
   name: 'public-catalog-read',
-  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'PUBLIC_READ_RATE_LIMITED'
-});
+}));
 router.use(publicCatalogRateLimit);
 
 function parsePayload(value) {
