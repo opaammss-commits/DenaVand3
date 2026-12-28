@@ -72,7 +72,14 @@ try {
       const columnSql = columns.map((column) => `${'\x60'}${column}${'\x60'}`).join(', ');
       const placeholders = columns.map(() => '?').join(', ');
       const sql = `INSERT INTO ${'\x60'}${name}${'\x60'} (${columnSql}) VALUES (${placeholders})`;
-      for (const row of rows) {\n        const values = columns.map((column) => {\n          const value = row[column];\n          return value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && !(value instanceof Date)\n            ? JSON.stringify(value) : value;\n        });\n        await connection.execute(sql, values);\n      }
+      for (const row of rows) {
+        const values = columns.map((column) => {
+          const value = row[column];
+          return value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && !(value instanceof Date)
+            ? JSON.stringify(value) : value;
+        });
+        await connection.execute(sql, values);
+      }
     }
     await connection.commit();
   } catch (error) {
