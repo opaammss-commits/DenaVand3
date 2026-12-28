@@ -24,7 +24,7 @@ router.post('/media', requireAdmin, requireAdminPermission('catalog:write'), req
     if (contentType !== 'application/octet-stream') return res.status(415).json({ error: 'BINARY_IMAGE_REQUIRED' });
     const lengthHeader = req.get('content-length');
     if (lengthHeader !== undefined &&
-        (!/^\\d+$/.test(lengthHeader) || Number(lengthHeader) < 1 || Number(lengthHeader) > MAX_UPLOAD_BYTES)) {
+        (!/^[0-9]+$/.test(lengthHeader) || Number(lengthHeader) < 1 || Number(lengthHeader) > MAX_UPLOAD_BYTES)) {
       return res.status(413).json({ error: 'IMAGE_SIZE_LIMIT_EXCEEDED' });
     }
     express.raw({ type: 'application/octet-stream', limit: MAX_UPLOAD_BYTES })(req, res, next);
