@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { pool } from '../db/pool.js';
 
 let cleanupCounter = 0;
@@ -8,7 +8,9 @@ export function getClientIp(req) {
 }
 
 function bucketHash(name, ruleId, key) {
-  return createHash('sha256').update(name + ':' + ruleId + ':' + key).digest('hex');
+  const secret = process.env.ADMIN_SESSION_SECRET || '';
+  if (secret.length < 48) throw new Error('ADMIN_SESSION_SECRET must contain at least 48 characters for rate-limit key hashing.');
+  return createHmac('sha256', secret).update(name + ':' + ruleId + ':' + key).digest('hex');
 }
 
 function setRateHeaders(res, counters, nowSeconds) {
@@ -74,14 +76,11 @@ export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
         const count = Number(rows[0]?.request_count || 0);
         const counter = { ...bucket, count };
         counters.push(counter);
-        if (count > bucket.max) {
-          exceeded = counter;
-          break;
-        }
+        if (count > bucket.max && !exceeded) exceeded = counter;
       }
 
       if (exceeded) {
-        await connection.rollback();
+        await connection.commit();
         const retryAfter = Math.max(1, exceeded.resetAt - nowSeconds);
         setRateHeaders(res, counters, nowSeconds);
         res.set('Retry-After', String(retryAfter));
