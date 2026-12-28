@@ -169,6 +169,13 @@ try {
     repeated.payload.data.orderNumber === created.payload.data.orderNumber,
     'Repeated idempotent submission created a duplicate order');
 
+  const exhaustedCoupon = await request('/api/customer/orders', {
+    method: 'POST', cookie: customerCookie, csrf,
+    headers: { 'Idempotency-Key': 'ci-order-coupon-exhausted-0001' }, body: common
+  });
+  assert(exhaustedCoupon.response.status === 409,
+    'A coupon that reached its usage limit was silently accepted on a new order');
+
   const [savedItems] = await db.execute(
     'SELECT unit_price, quantity, line_total FROM order_items WHERE order_id=(SELECT id FROM orders WHERE order_number=? LIMIT 1)',
     [created.payload.data.orderNumber]
