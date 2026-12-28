@@ -12,8 +12,10 @@ import { createAdminAuthRouter } from './auth/admin-auth.js';
 import { createCustomerAuthRouter } from './auth/customer-auth.js';
 import customerOrdersRouter from './routes/customer-orders.js';
 import mediaRouter from './routes/media.js';
+import securityEventsRouter from './routes/security-events.js';
 import { apiSecurityMiddleware, rejectUnsafeJsonKeys } from './middleware/api-security.js';
 import { createTransportSecurityMiddleware, parsePublicOrigin } from './middleware/transport-security.js';
+import { securityAuditMiddleware } from './middleware/security-audit.js';
 
 const app = express();
 const port = Number.parseInt(process.env.PORT || '3000', 10);
@@ -38,11 +40,13 @@ app.use((req, res, next) => {
 app.use('/api', apiSecurityMiddleware);
 app.use(express.json({ limit: '6mb', strict: true }));
 app.use('/api', rejectUnsafeJsonKeys);
+app.use(securityAuditMiddleware);
 app.use('/api/health', healthRouter);
 app.use('/api/v1', storefrontRouter);
 app.use('/api/v1', catalogRouter);
 app.use('/api/admin', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use('/api/admin', createAdminAuthRouter());
+app.use('/api/admin', securityEventsRouter);
 app.use('/api/customer', createCustomerAuthRouter());
 app.use('/api/customer', customerOrdersRouter);
 app.use('/api', mediaRouter);
