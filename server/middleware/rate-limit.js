@@ -35,7 +35,9 @@ export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
 
   return async function databaseRateLimit(req, res, next) {
     const nowSeconds = Math.floor(Date.now() / 1000);
-    const buckets = rules.map(rule => {
+    let buckets;
+    try {
+      buckets = rules.map(rule => {
       const key = rule.key(req);
       if (typeof key !== 'string' || !key) return null;
       const windowSeconds = Math.max(1, Math.ceil(rule.windowMs / 1000));
@@ -47,7 +49,10 @@ export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
         windowStart,
         resetAt: windowStart + windowSeconds
       };
-    }).filter(Boolean);
+      }).filter(Boolean);
+    } catch (error) {
+      return next(error);
+    }
 
     if (!buckets.length) return next();
 
@@ -95,7 +100,7 @@ export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
         await connection.execute(
           'DELETE FROM api_rate_limits WHERE expires_at < ? LIMIT 500',
           [nowSeconds]
-        );
+        ).catch(() => {});
       }
       return next();
     } catch (error) {
