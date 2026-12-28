@@ -10,7 +10,7 @@ const securityEventsRateLimit = createRateLimiter({
   errorCode: 'ADMIN_READ_RATE_LIMITED'
 });
 
-router.get('/security-events', securityEventsRateLimit, requireAdmin, requireAdminPermission('security:read'), async (req, res, next) => {
+router.get('/security-events', ...securityEventsRateLimit, requireAdmin, requireAdminPermission('security:read'), async (req, res, next) => {
   try {
     const rawLimit = req.query.limit;
     const limit = rawLimit === undefined ? 50 : Number(rawLimit);
