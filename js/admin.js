@@ -620,7 +620,8 @@ function renderProductEditor(el, prod = null) {
         <input type="text" class="input" data-size-dim="${idx}" value="${escapeHTML(item.dim)}" placeholder="ابعاد (مثلاً: ۳۰ در ۷۰)" aria-label="ابعاد سایز ${toPersianDigits(idx + 1)}" />
         <input type="number" min="0" step="1000" class="input mono" data-size-price="${idx}" value="${escapeHTML(item.price || '')}" placeholder="قیمت (تومان - اختیاری)" aria-label="قیمت سایز ${toPersianDigits(idx + 1)}" />
         <button type="button" class="icon-btn text-error" data-size-del="${idx}" title="حذف سایز" aria-label="حذف سایز">${ICONS.trash}</button>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     listEl.querySelectorAll('[data-size-name]').forEach((inp) => {
       inp.addEventListener('input', () => {
@@ -682,10 +683,12 @@ function renderProductEditor(el, prod = null) {
       return;
     }
 
-    grid.innerHTML = galleryItems.map((item, idx) => `
+    grid.innerHTML = galleryItems.map((item, idx) => {
+      const safeSrc = sanitizeSafeImgSrc(item.src);
+      return `
       <div class="upload-preview-card ${idx === 0 ? 'is-cover' : ''}">
         ${idx === 0 ? `<span class="upload-cover-tag">تصویر اصلی</span>` : ''}
-        <img src="${escapeHTML(item.src)}" alt="${escapeHTML(item.alt || 'تصویر محصول')}" class="upload-preview-img" referrerpolicy="no-referrer" />
+        ${safeSrc ? `<img src="${escapeHTML(safeSrc)}" alt="${escapeHTML(item.alt || 'تصویر محصول')}" class="upload-preview-img" referrerpolicy="no-referrer" />` : '<span class="text-muted">تصویر نامعتبر است؛ دوباره بارگذاری کنید.</span>'}
         <input type="text" class="pe-img-alt-input" data-img-alt="${idx}" value="${escapeHTML(item.alt || '')}" placeholder="متن جایگزین (ALT)..." aria-label="متن جایگزین تصویر ${toPersianDigits(idx + 1)}" />
         <div class="upload-preview-bar">
           ${idx > 0
