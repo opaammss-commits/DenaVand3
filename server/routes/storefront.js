@@ -3,6 +3,11 @@ import { pool } from '../db/pool.js';
 import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
+const publicStorefrontReadRateLimit = createRateLimiter({
+  name: 'public-storefront-read',
+  rules: [{ id: 'ip', max: 60, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'PUBLIC_READ_RATE_LIMITED'
+});
 const STATE_KEY = 'admin_state';
 const PUBLIC_KEYS = [
   'denavand_homepage_config',
@@ -41,7 +46,7 @@ function normalizePhone(value) {
   return /^09\d{9}$/.test(phone) ? phone : '';
 }
 
-router.get('/storefront', async (_req, res, next) => {
+router.get('/storefront', publicStorefrontReadRateLimit, async (_req, res, next) => {
   try {
     const [[products], [categories], [journal], [settingsRows]] = await Promise.all([
       pool.execute('SELECT payload FROM products WHERE is_active = 1 ORDER BY created_at DESC LIMIT 5000'),
