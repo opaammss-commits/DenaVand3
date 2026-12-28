@@ -5,6 +5,16 @@ import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/ra
 
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_admin' : 'denavand_admin';
 const SESSION_TTL_SECONDS = 30 * 60;
+const adminSessionRateLimit = createRateLimiter({
+  name: 'admin-session-read',
+  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'ADMIN_READ_RATE_LIMITED'
+});
+const adminLogoutRateLimit = createRateLimiter({
+  name: 'admin-session-logout',
+  rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
+  errorCode: 'ADMIN_AUTH_RATE_LIMITED'
+});
 const adminLoginRateLimit = createRateLimiter({
   name: 'admin-login',
   rules: [{ id: 'ip', max: 8, windowMs: 15 * 60 * 1000, key: getClientIp }],
@@ -126,7 +136,7 @@ export function requireAdminCsrf(req, res, next) {
 export function createAdminAuthRouter() {
   const router = Router();
 
-  router.get('/session', requireAdmin, (req, res) => {
+  router.get('/session', adminSessionRateLimit, requireAdmin, (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.json({
       authenticated: true,
@@ -177,7 +187,7 @@ export function createAdminAuthRouter() {
     }
   });
 
-  router.post('/logout', requireAdmin, requireAdminCsrf, async (req, res, next) => {
+  router.post('/logout', adminLogoutRateLimit, requireAdmin, requireAdminCsrf, async (req, res, next) => {
     try {
       const token = readCookie(req);
       await pool.execute(
