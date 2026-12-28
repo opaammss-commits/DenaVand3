@@ -1,41 +1,46 @@
+import { rateLimit } from 'express-rate-limit';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { clearRateLimit, createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const scryptAsync = promisify(scrypt);
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_customer' : 'denavand_customer';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const DUMMY_SALT = Buffer.alloc(16, 0x5a);
-const customerSessionRateLimit = createRateLimiter({
+const customerSessionRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-session-read',
-  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'AUTH_RATE_LIMITED'
-});
-const customerLogoutRateLimit = createRateLimiter({
+}));
+const customerLogoutRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-session-logout',
-  rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'AUTH_RATE_LIMITED'
-});
-const [customerRegisterIpRateLimit, customerRegisterPhoneRateLimit] = createRateLimiter({
+}));
+const customerRegisterIpRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-register',
-  rules: [
-    { id: 'ip', max: 30, windowMs: 15 * 60 * 1000, key: getClientIp },
-    { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
-      key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` }
-  ],
+  rule: { id: 'ip', max: 30, windowMs: 15 * 60 * 1000, key: getClientIp },
   errorCode: 'AUTH_RATE_LIMITED'
-});
-const [customerLoginIpRateLimit, customerLoginPhoneRateLimit] = createRateLimiter({
+}));
+const customerRegisterPhoneRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-register',
+  rule: { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
+    key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` },
+  errorCode: 'AUTH_RATE_LIMITED'
+}));
+const customerLoginIpRateLimit = rateLimit(createRateLimitOptions({
   name: 'customer-login',
-  rules: [
-    { id: 'ip', max: 60, windowMs: 15 * 60 * 1000, key: getClientIp },
-    { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
-      key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` }
-  ],
+  rule: { id: 'ip', max: 60, windowMs: 15 * 60 * 1000, key: getClientIp },
   errorCode: 'AUTH_RATE_LIMITED'
-});
+}));
+const customerLoginPhoneRateLimit = rateLimit(createRateLimitOptions({
+  name: 'customer-login',
+  rule: { id: 'ip-phone', max: 8, windowMs: 15 * 60 * 1000,
+    key: req => `${getClientIp(req)}:${rateLimitPhone(req.body?.phone)}` },
+  errorCode: 'AUTH_RATE_LIMITED'
+}));
 
 function badRequest(code = 'INVALID_REQUEST') {
   return Object.assign(new Error(code), { status: 400, publicCode: code });
