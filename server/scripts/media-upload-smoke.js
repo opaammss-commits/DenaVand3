@@ -38,7 +38,7 @@ const invalidImage = await fetch(base + '/api/media', {
 assert(invalidImage.status === 415, 'SVG or non-raster content was accepted');
 
 const png = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
   'base64'
 );
 const uploaded = await fetch(base + '/api/media', {
