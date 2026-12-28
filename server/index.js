@@ -37,10 +37,10 @@ app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
   next();
 });
+app.use(securityAuditMiddleware);
 app.use('/api', apiSecurityMiddleware);
 app.use(express.json({ limit: '6mb', strict: true }));
 app.use('/api', rejectUnsafeJsonKeys);
-app.use(securityAuditMiddleware);
 app.use('/api/health', healthRouter);
 app.use('/api/v1', storefrontRouter);
 app.use('/api/v1', catalogRouter);
