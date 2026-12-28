@@ -89,39 +89,33 @@ class MySqlRateLimitStore {
   }
 }
 
-export function createRateLimiter({ name, rules, errorCode = 'RATE_LIMITED' }) {
-  if (!/^[a-z0-9-]{3,64}$/.test(name) || !Array.isArray(rules) || !rules.length) {
+export function createRateLimitOptions({ name, rule, errorCode = 'RATE_LIMITED' }) {
+  if (!/^[a-z0-9-]{3,64}$/.test(name) ||
+      !rule || !/^[a-z0-9-]{1,64}$/.test(rule.id) ||
+      !Number.isSafeInteger(rule.max) || rule.max < 1 ||
+      !Number.isFinite(rule.windowMs) || rule.windowMs < 1000 ||
+      typeof rule.key !== 'function') {
     throw new TypeError('Invalid rate limiter configuration');
   }
 
-  const middlewares = rules.map(rule => {
-    if (!rule || !/^[a-z0-9-]{1,64}$/.test(rule.id) ||
-        !Number.isSafeInteger(rule.max) || rule.max < 1 ||
-        !Number.isFinite(rule.windowMs) || rule.windowMs < 1000 ||
-        typeof rule.key !== 'function') {
-      throw new TypeError('Invalid rate limiter rule');
-    }
+  const store = new MySqlRateLimitStore(name, rule);
+  limiterRegistry.set(name + ':' + rule.id, store);
 
-    const store = new MySqlRateLimitStore(name, rule);
-    limiterRegistry.set(name + ':' + rule.id, store);
-
-    return rateLimit({
-      windowMs: rule.windowMs,
-      limit: rule.max,
-      store,
-      keyGenerator: req => rule.key(req),
-      skip: req => {
-        const key = rule.key(req);
-        return typeof key !== 'string' || key.length === 0;
-      },
-      standardHeaders: 'draft-6',
-      legacyHeaders: true,
-      validate: { keyGeneratorIpFallback: false },
-      passOnStoreError: false,
-      handler: (_req, res) => res.status(429).json({ error: errorCode })
-    });
-  });
-  return middlewares.length === 1 ? middlewares[0] : middlewares;
+  return {
+    windowMs: rule.windowMs,
+    limit: rule.max,
+    store,
+    keyGenerator: req => rule.key(req),
+    skip: req => {
+      const key = rule.key(req);
+      return typeof key !== 'string' || key.length === 0;
+    },
+    standardHeaders: 'draft-6',
+    legacyHeaders: true,
+    validate: { keyGeneratorIpFallback: false },
+    passOnStoreError: false,
+    handler: (_req, res) => res.status(429).json({ error: errorCode })
+  };
 }
 
 export async function clearRateLimit(name, ruleId, key) {
