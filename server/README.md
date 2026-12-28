@@ -79,7 +79,7 @@ Current limits:
 - Customer registration: 8 attempts per IP+phone and 30 per IP per 15 minutes.
 - Customization/bulk requests: 5 per client IP per 10 minutes (preserves the existing allowance).
 - Customer order creation: 30 per customer and 60 per client IP per 10 minutes.
-- Authenticated media uploads: 30 per client IP per hour. Existing per-file size and image-format checks are unchanged.
+- Authenticated media uploads: 120 per client IP per hour. Existing per-file size and image-format checks are unchanged.
 
 Rate-limited responses return HTTP 429 with `Retry-After` and rate-limit headers. Configure `TRUST_PROXY_HOPS` only for the exact trusted reverse-proxy topology; otherwise the server uses the direct client connection address. These request limits do not cap product count, image count, or catalog size.
 
