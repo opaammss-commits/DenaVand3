@@ -620,8 +620,7 @@ function renderProductEditor(el, prod = null) {
         <input type="text" class="input" data-size-dim="${idx}" value="${escapeHTML(item.dim)}" placeholder="ابعاد (مثلاً: ۳۰ در ۷۰)" aria-label="ابعاد سایز ${toPersianDigits(idx + 1)}" />
         <input type="number" min="0" step="1000" class="input mono" data-size-price="${idx}" value="${escapeHTML(item.price || '')}" placeholder="قیمت (تومان - اختیاری)" aria-label="قیمت سایز ${toPersianDigits(idx + 1)}" />
         <button type="button" class="icon-btn text-error" data-size-del="${idx}" title="حذف سایز" aria-label="حذف سایز">${ICONS.trash}</button>
-      </div>`;
-    }).join('');
+      </div>`).join('');
 
     listEl.querySelectorAll('[data-size-name]').forEach((inp) => {
       inp.addEventListener('input', () => {
