@@ -7,7 +7,7 @@
 import { Store } from './storage.js';
 import { IRAN_PROVINCES } from '../data/admin-demo.js';
 import { escapeHTML, formatToman, toEnglishDigits, toPersianDigits, showToast } from './utils.js';
-import { getCartItems } from './cart.js';
+import { getCartItems, clearCart } from './cart.js';
 import {
   evaluateCartDiscounts,
   normalizeCode,
@@ -31,6 +31,7 @@ export function initCheckoutPage() {
     return;
   }
 
+  let orderRequestKey = '';
   let shippingMethod = 'post';
   let couponFeedback = null;
   let customerDraft = {
@@ -94,7 +95,7 @@ export function initCheckoutPage() {
 
     root.innerHTML = `
       <div class="notice-bar notice-bar--warn" style="margin-bottom:1.5rem;">
-        توجه: این صفحه یک پیش‌نمایش آماده برای اتصال به درگاه پرداخت بانکی ایران (شاپرک) در سمت سرور است. این صفحه فعلاً فقط پیش‌نمایش و اعتبارسنجی اولیه فرم است. سفارش، مصرف تخفیف یا اطلاعات گیرنده در هیچ مخزن محلی یا سروری ثبت نمی‌شود؛ ثبت واقعی پس از تکمیل API سفارش و درگاه پرداخت فعال خواهد شد.
+        ثبت سفارش به‌صورت امن در سرور انجام می‌شود و موجودی کالا رزرو خواهد شد. وضعیت اولیه سفارش «در انتظار پرداخت» است؛ درگاه بانکی در مرحله جداگانه متصل می‌شود.
       </div>
 
       <form id="checkout-form" novalidate>
@@ -224,7 +225,7 @@ export function initCheckoutPage() {
                   </span>`).join('')}
               </div>` : ''}
 
-            <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:1.25rem;">بررسی اطلاعات (ثبت سفارش هنوز فعال نیست)</button>
+            <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:1.25rem;">ثبت سفارش و رزرو موجودی</button>
           </div>
         </div>
       </form>
@@ -287,7 +288,7 @@ export function initCheckoutPage() {
       });
     });
 
-    document.getElementById('checkout-form')?.addEventListener('submit', (e) => {
+    document.getElementById('checkout-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       saveDomFormState();
 
@@ -315,10 +316,73 @@ export function initCheckoutPage() {
       }
 
       const result = document.getElementById('checkout-result');
-      if (result) {
-        result.innerHTML = '<div class="notice-bar notice-bar--warn" role="status">اطلاعات فرم از نظر اولیه بررسی شد؛ اما هنوز هیچ سفارش یا پرداختی ثبت نشده است. اتصال ثبت سفارش امن و درگاه پرداخت در مرحله بعد انجام می‌شود.</div>';
+      const submitButton = document.querySelector('#checkout-form button[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+      if (!orderRequestKey) orderRequestKey = crypto.randomUUID();
+      try {
+        const sessionResponse = await fetch('/api/customer/session', {
+          credentials: 'same-origin', cache: 'no-store'
+        });
+        if (sessionResponse.status === 401) {
+          throw Object.assign(new Error('AUTH_REQUIRED'), { code: 'AUTH_REQUIRED' });
+        }
+        const session = await sessionResponse.json();
+        if (!sessionResponse.ok || !session.csrfToken) throw new Error('SESSION_UNAVAILABLE');
+
+        const orderResponse = await fetch('/api/customer/orders', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': session.csrfToken,
+            'Idempotency-Key': orderRequestKey
+          },
+          body: JSON.stringify({
+            items: items.map(item => ({
+              id: String(item.id), qty: Number(item.qty),
+              size: item.size || '', color: item.color || '',
+              customText: item.customText || ''
+            })),
+            couponCodes: Store.getAppliedCoupons(),
+            shippingMethod,
+            shipping: {
+              recipientName: name, phone, province: formState.province,
+              city: formState.city, address, postalCode: postal
+            },
+            notes: formState.note
+          })
+        });
+        const payload = await orderResponse.json().catch(() => ({}));
+        if (!orderResponse.ok) throw Object.assign(new Error(payload.error || 'ORDER_FAILED'), { code: payload.error || 'ORDER_FAILED' });
+
+        clearCart();
+        Store.setAppliedCoupons([]);
+        orderRequestKey = '';
+        if (result) {
+          result.innerHTML = '<div class="notice-bar notice-bar--success" role="status">سفارش <strong>' +
+            escapeHTML(payload.data.orderNumber) +
+            '</strong> با موفقیت ثبت شد. وضعیت: در انتظار پرداخت. موجودی کالا رزرو شده است؛ هنوز هیچ پرداختی انجام نشده.</div>';
+        }
+        showToast('سفارش با موفقیت ثبت شد.', 'success');
+      } catch (error) {
+        const messages = {
+          AUTH_REQUIRED: 'برای ثبت سفارش ابتدا وارد حساب کاربری شوید. <a href="/pages/account.html">ورود به حساب</a>',
+          INSUFFICIENT_STOCK: 'موجودی یکی از کالاها کافی نیست؛ سبد خرید را به‌روزرسانی کنید.',
+          PRODUCT_UNAVAILABLE: 'یکی از محصولات دیگر در دسترس نیست.',
+          INVALID_ITEM_QUANTITY: 'تعداد یکی از کالاها معتبر نیست.',
+          INVALID_SHIPPING_ADDRESS: 'اطلاعات نشانی ارسال معتبر نیست.',
+          INVALID_POSTAL_CODE: 'کد پستی باید ۱۰ رقم باشد.',
+          DISCOUNT_NO_LONGER_AVAILABLE: 'شرایط کد تخفیف تغییر کرده است؛ سبد خرید را بررسی کنید.',
+          SESSION_UNAVAILABLE: 'نشست کاربری معتبر نیست؛ دوباره وارد حساب شوید.'
+        };
+        if (result) result.innerHTML = '<div class="notice-bar notice-bar--warn" role="alert">' +
+          (messages[error.code] || 'ثبت سفارش انجام نشد. لطفاً اطلاعات و موجودی سبد خرید را بررسی کنید.') +
+          '</div>';
+        showToast('ثبت سفارش انجام نشد.', 'error');
+      } finally {
+        if (submitButton) submitButton.disabled = false;
       }
-      showToast('فرم بررسی شد؛ سفارش هنوز ثبت نشده است.', 'info');
     });
   }
 
