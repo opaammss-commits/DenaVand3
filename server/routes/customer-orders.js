@@ -77,16 +77,20 @@ function newOrderNumber() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   return 'DNV-' + date + '-' + randomBytes(4).toString('hex').toUpperCase();
 }
-function hashIdempotency(value) {
-  return createHash('sha256').update(value).digest('hex');
+function hashIdempotency(value, customerId) {
+  return createHash('sha256').update(String(customerId) + ':' + value).digest('hex');
 }
 
 router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, next) => {
   let connection;
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
+        Object.keys(req.body).some(key => !['items', 'couponCodes', 'shippingMethod', 'shipping', 'notes'].includes(key))) {
+      throw fail(400, 'INVALID_ORDER_INPUT');
+    }
     const idempotencyKey = req.get('Idempotency-Key') || '';
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) throw fail(400, 'IDEMPOTENCY_KEY_REQUIRED');
-    const idempotencyHash = hashIdempotency(idempotencyKey);
+    const idempotencyHash = hashIdempotency(idempotencyKey, req.customerSession.customerId);
     const items = parseItems(req.body?.items);
     const shipping = parseShipping(req.body?.shipping, req.customerSession.customer);
     const shippingMethod = req.body?.shippingMethod;
@@ -135,6 +139,20 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
     for (const item of items) {
       const product = productMap.get(item.id);
       if (!product || !Number.isSafeInteger(product.stock) || product.stock < 0) throw fail(409, 'PRODUCT_UNAVAILABLE');
+      if (Array.isArray(product.sizes) && product.sizes.length && !product.sizes.includes(item.size)) {
+        throw fail(400, 'INVALID_PRODUCT_VARIANT');
+      }
+      if (Array.isArray(product.colors) && product.colors.length &&
+          !product.colors.some(color => (typeof color === 'string' ? color : color?.name) === item.color)) {
+        throw fail(400, 'INVALID_PRODUCT_VARIANT');
+      }
+      const variantPrice = product.sizePrices && product.sizePrices[item.size];
+      if (variantPrice !== undefined && variantPrice !== null && variantPrice !== '') {
+        const parsedVariantPrice = Number(variantPrice);
+        if (!Number.isSafeInteger(parsedVariantPrice) || parsedVariantPrice < 0 || parsedVariantPrice > MAX_MONEY) {
+          throw fail(409, 'PRODUCT_PRICE_UNAVAILABLE');
+        }
+      }
       requestedByProduct.set(item.id, (requestedByProduct.get(item.id) || 0) + item.qty);
     }
     for (const [id, quantity] of requestedByProduct) {
@@ -250,7 +268,7 @@ router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, ne
       try {
         const [rows] = await pool.execute(
           'SELECT order_number, status, payment_status, subtotal, discount_total, shipping_total, grand_total FROM orders WHERE customer_id=? AND idempotency_key=? LIMIT 1',
-          [req.customerSession.customerId, hashIdempotency(req.get('Idempotency-Key'))]
+          [req.customerSession.customerId, hashIdempotency(req.get('Idempotency-Key'), req.customerSession.customerId)]
         );
         if (rows.length) {
           const order = rows[0];
