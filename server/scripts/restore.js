@@ -10,7 +10,7 @@ const mediaDir = path.resolve(process.env.MEDIA_STORAGE_DIR || path.join(here, '
 const allowedTables = new Set([
   'schema_migrations', 'categories', 'products', 'customers', 'customer_addresses',
   'orders', 'order_items', 'journal_items', 'site_settings', 'custom_requests',
-  'customer_sessions', 'admin_sessions', 'api_rate_limits', 'rate_limiter_flexible', 'security_audit_events'
+  'customer_sessions', 'admin_sessions', 'api_rate_limits', 'security_audit_events'
 ]);
 
 if (!process.argv[2] || process.env.ALLOW_DESTRUCTIVE_RESTORE !== 'true') {
