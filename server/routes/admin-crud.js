@@ -171,7 +171,7 @@ router.patch('/orders/:orderNumber', (req, res, next) => {
       );
       for (const item of items) {
         await connection.execute('UPDATE products SET stock=stock+? WHERE id=?', [item.quantity, item.product_id]);
-        await connection.execute('UPDATE products SET payload=JSON_SET(payload, '$.stock', stock) WHERE id=?', [item.product_id]);
+        await connection.execute("UPDATE products SET payload=JSON_SET(payload, '$.stock', stock) WHERE id=?", [item.product_id]);
       }
       await connection.execute('UPDATE orders SET stock_released_at=UTC_TIMESTAMP() WHERE id=?', [order.id]);
     }
