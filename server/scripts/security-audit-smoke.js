@@ -23,6 +23,7 @@ const validLogin = await fetch(`${baseUrl}/api/admin/login`, {
   body: JSON.stringify({ username: adminUsername, password: adminPassword })
 });
 assert.equal(validLogin.status, 200);
+assert.ok(validLogin.headers.get('x-request-id'), 'responses should include a correlation ID');
 const auth = await validLogin.json();
 const cookie = validLogin.headers.get('set-cookie')?.split(';', 1)[0];
 assert.ok(cookie && auth.csrfToken, 'admin login should issue session cookie and CSRF token');
