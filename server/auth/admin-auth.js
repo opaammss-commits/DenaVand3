@@ -1,25 +1,26 @@
+import { rateLimit } from 'express-rate-limit';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
-import { clearRateLimit, createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
+import { clearRateLimit, createRateLimitOptions, getClientIp } from '../middleware/rate-limit.js';
 
 const COOKIE_NAME = process.env.NODE_ENV === 'production' ? '__Host-denavand_admin' : 'denavand_admin';
 const SESSION_TTL_SECONDS = 30 * 60;
-const adminSessionRateLimit = createRateLimiter({
+const adminSessionRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-session-read',
-  rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_READ_RATE_LIMITED'
-});
-const adminLogoutRateLimit = createRateLimiter({
+}));
+const adminLogoutRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-session-logout',
-  rules: [{ id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 30, windowMs: 60 * 1000, key: getClientIp },
   errorCode: 'ADMIN_AUTH_RATE_LIMITED'
-});
-const adminLoginRateLimit = createRateLimiter({
+}));
+const adminLoginRateLimit = rateLimit(createRateLimitOptions({
   name: 'admin-login',
-  rules: [{ id: 'ip', max: 8, windowMs: 15 * 60 * 1000, key: getClientIp }],
+  rule: { id: 'ip', max: 8, windowMs: 15 * 60 * 1000, key: getClientIp },
   errorCode: 'LOGIN_RATE_LIMITED'
-});
+}));
 
 export const ADMIN_ROLE_PERMISSIONS = Object.freeze({
   owner: Object.freeze(['*']),
