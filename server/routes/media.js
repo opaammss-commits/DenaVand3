@@ -1,0 +1,90 @@
+import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { requireAdmin, requireAdminCsrf, requireAdminPermission } from '../auth/admin-auth.js';
+
+const router = Router();
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const mediaDir = path.resolve(process.env.MEDIA_STORAGE_DIR || path.join(currentDir, '../../private-media'));
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_PIXELS = 40_000_000;
+const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+router.post('/media', requireAdmin, requireAdminPermission('catalog:write'), requireAdminCsrf,
+  (req, res, next) => {
+    const contentType = (req.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'application/octet-stream') return res.status(415).json({ error: 'BINARY_IMAGE_REQUIRED' });
+    const length = Number(req.get('content-length') || 0);
+    if (!Number.isSafeInteger(length) || length < 1 || length > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({ error: 'IMAGE_SIZE_LIMIT_EXCEEDED' });
+    }
+    expressRaw(req, res, next);
+  },
+  async (req, res, next) => {
+    const input = req.body;
+    if (!Buffer.isBuffer(input) || input.length < 12 || input.length > MAX_UPLOAD_BYTES) {
+      return res.status(400).json({ error: 'INVALID_IMAGE' });
+    }
+    let temporaryPath = '';
+    try {
+      const image = sharp(input, { failOn: 'error', limitInputPixels: MAX_PIXELS, animated: false });
+      const metadata = await image.metadata();
+      if (!['jpeg', 'png', 'webp'].includes(metadata.format || '') ||
+          !Number.isInteger(metadata.width) || !Number.isInteger(metadata.height) ||
+          metadata.width < 1 || metadata.height < 1 ||
+          metadata.width * metadata.height > MAX_PIXELS) {
+        return res.status(415).json({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
+      }
+      const id = randomUUID();
+      await mkdir(mediaDir, { recursive: true, mode: 0o700 });
+      temporaryPath = path.join(mediaDir, `.tmp-${id}`);
+      const finalPath = path.join(mediaDir, `${id}.webp`);
+      await image.rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 84, effort: 4 }).toFile(temporaryPath);
+      await writeFile(finalPath, await readFile(temporaryPath), { flag: 'wx', mode: 0o600 });
+      await unlink(temporaryPath);
+      temporaryPath = '';
+      return res.status(201).set({
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Type': 'application/json'
+      }).json({ data: { url: `/api/media/${id}` } });
+    } catch (error) {
+      if (temporaryPath) await unlink(temporaryPath).catch(() => {});
+      if (error?.name === 'Error' && /unsupported image format|input buffer contains|corrupt|invalid/i.test(error.message || '')) {
+        return res.status(415).json({ error: 'INVALID_IMAGE_CONTENT' });
+      }
+      return next(error);
+    }
+  }
+);
+
+function expressRaw(req, res, next) {
+  // A route-local parser keeps binary bodies away from the global JSON parser.
+  import('express').then(({ default: express }) =>
+    express.raw({ type: 'application/octet-stream', limit: MAX_UPLOAD_BYTES })(req, res, next)
+  ).catch(next);
+}
+
+router.get('/media/:id', async (req, res, next) => {
+  if (!ID_PATTERN.test(req.params.id)) return res.status(404).end();
+  try {
+    const filePath = path.join(mediaDir, `${req.params.id}.webp`);
+    const data = await readFile(filePath);
+    return res.status(200).set({
+      'Content-Type': 'image/webp',
+      'Content-Length': String(data.length),
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': \"default-src 'none'; sandbox\",
+      'Content-Disposition': 'inline',
+      'Cache-Control': 'public, max-age=31536000, immutable'
+    }).send(data);
+  } catch (error) {
+    if (error.code === 'ENOENT') return res.status(404).end();
+    return next(error);
+  }
+});
+
+export default router;
