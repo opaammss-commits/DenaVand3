@@ -3,12 +3,22 @@ import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { requireCustomer, requireCustomerCsrf } from '../auth/customer-auth.js';
 import { evaluateCartDiscounts, recordDiscountRedemptions, normalizeCode } from '../../js/discount-engine.js';
+import { createRateLimiter, getClientIp } from '../middleware/rate-limit.js';
 
 const router = Router();
 const STATE_KEY = 'admin_state';
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 100;
 const MAX_MONEY = 9000000000000;
+const customerOrderRateLimit = createRateLimiter({
+  name: 'customer-order-create',
+  rules: [
+    { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
+    { id: 'customer', max: 30, windowMs: 10 * 60 * 1000,
+      key: req => String(req.customerSession?.customerId || '') }
+  ],
+  errorCode: 'ORDER_RATE_LIMITED'
+});
 
 function fail(status, code) {
   return Object.assign(new Error(code), { status, publicCode: code });
@@ -81,7 +91,7 @@ function hashIdempotency(value, customerId) {
   return createHash('sha256').update(String(customerId) + ':' + value).digest('hex');
 }
 
-router.post('/orders', requireCustomer, requireCustomerCsrf, async (req, res, next) => {
+router.post('/orders', requireCustomer, requireCustomerCsrf, customerOrderRateLimit, async (req, res, next) => {
   let connection;
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
