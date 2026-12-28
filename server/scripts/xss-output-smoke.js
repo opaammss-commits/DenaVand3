@@ -7,7 +7,8 @@ if (escaped !== expected || /[<>"']/.test(escaped)) {
   throw new Error('HTML text/attribute escaping regression detected');
 }
 if (sanitizeSafeHref('javascript:alert(1)') !== '' ||
-    sanitizeSafeImgSrc('javascript:alert(1)') !== '') {
+    sanitizeSafeImgSrc('javascript:alert(1)') !== '' ||
+    sanitizeSafeImgSrc('data:image/svg+xml;base64,PHN2Zz48c2NyaXB0Lz48L3N2Zz4=') !== '') {
   throw new Error('Unsafe URL scheme passed the HTML URL allowlist');
 }
 const rendered = renderMedia({ image: 'javascript:alert(1)', title: payload }, payload);
