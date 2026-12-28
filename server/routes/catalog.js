@@ -8,7 +8,7 @@ const publicCatalogRateLimit = createRateLimiter({
   rules: [{ id: 'ip', max: 120, windowMs: 60 * 1000, key: getClientIp }],
   errorCode: 'PUBLIC_READ_RATE_LIMITED'
 });
-router.use(...publicCatalogRateLimit);
+router.use(publicCatalogRateLimit);
 
 function parsePayload(value) {
   if (value && typeof value === 'object') return value;
