@@ -15,7 +15,7 @@ const customerOrderAuthRateLimit = createRateLimiter({
   rules: [{ id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp }],
   errorCode: 'ORDER_RATE_LIMITED'
 });
-const customerOrderRateLimit = createRateLimiter({
+const [customerOrderIpRateLimit, customerOrderCustomerRateLimit] = createRateLimiter({
   name: 'customer-order-create',
   rules: [
     { id: 'ip', max: 60, windowMs: 10 * 60 * 1000, key: getClientIp },
@@ -96,7 +96,7 @@ function hashIdempotency(value, customerId) {
   return createHash('sha256').update(String(customerId) + ':' + value).digest('hex');
 }
 
-router.post('/orders', ...customerOrderAuthRateLimit, requireCustomer, requireCustomerCsrf, ...customerOrderRateLimit, async (req, res, next) => {
+router.post('/orders', customerOrderAuthRateLimit, requireCustomer, requireCustomerCsrf, customerOrderIpRateLimit, customerOrderCustomerRateLimit, async (req, res, next) => {
   let connection;
   try {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
@@ -318,7 +318,7 @@ router.post('/orders', ...customerOrderAuthRateLimit, requireCustomer, requireCu
   }
 });
 
-router.get('/orders', ...customerOrderRateLimit, requireCustomer, async (req, res, next) => {
+router.get('/orders', customerOrderIpRateLimit, requireCustomer, customerOrderCustomerRateLimit, async (req, res, next) => {
   try {
     const [orders] = await pool.execute(
       'SELECT order_number, status, payment_status, subtotal, discount_total, shipping_total, grand_total, created_at FROM orders WHERE customer_id=? ORDER BY created_at DESC LIMIT 100',
