@@ -31,7 +31,7 @@ if (names.length !== manifest.tables.length || names.some((name) => !allowedTabl
     snapshot.tables.some((table) => !Array.isArray(table.rows))) {
   throw new Error('Backup contains unknown, duplicate, or malformed table data.');
 }
-for (const table of manifest.tables) {
+if (!Number.isInteger(manifest.mediaFiles) || manifest.mediaFiles !== mediaEntries.length) {\n  throw new Error('Backup media file count does not match manifest.');\n}\nfor (const table of manifest.tables) {
   const match = snapshot.tables.find((candidate) => candidate.name === table.name);
   if (!match || match.rows.length !== table.rowCount) throw new Error('Backup row counts do not match manifest.');
 }
@@ -69,7 +69,7 @@ try {
       const columnSql = columns.map((column) => `${'\x60'}${column}${'\x60'}`).join(', ');
       const placeholders = columns.map(() => '?').join(', ');
       const sql = `INSERT INTO ${'\x60'}${name}${'\x60'} (${columnSql}) VALUES (${placeholders})`;
-      for (const row of rows) await connection.execute(sql, columns.map((column) => row[column]));
+      for (const row of rows) {\n        const values = columns.map((column) => {\n          const value = row[column];\n          return value !== null && typeof value === 'object' && !Buffer.isBuffer(value) && !(value instanceof Date)\n            ? JSON.stringify(value) : value;\n        });\n        await connection.execute(sql, values);\n      }
     }
     await connection.commit();
   } catch (error) {
